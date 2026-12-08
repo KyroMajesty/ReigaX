@@ -1,5 +1,4 @@
--- ReigaX Remote Detector v7.3
--- Modern UI + Logo brand + Colored tabs + Close confirm + Auto cleanup
+-- ReigaX Remote Detector v7.4
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -7,9 +6,14 @@ local TweenService = game:GetService("TweenService")
 local LP = Players.LocalPlayer
 
 -- ============================================================
--- ⚙️ CONFIG
+-- ⚙️ LOGO IDS (primary + backup)
 -- ============================================================
-local LOGO_ID = "rbxassetid://136186573666447"
+local LOGO_IDS = {
+	"rbxassetid://136186573666447", -- primary
+	"rbxassetid://91664293814404",  -- backup 1
+	"rbxassetid://136186573666",    -- backup 2
+}
+local LOGO_ID = LOGO_IDS[1]
 
 local THEME = {
 	bg_dark = Color3.fromRGB(8, 12, 22),
@@ -47,7 +51,7 @@ local _destroyed = false
 local _confirmShowing = false
 
 -- ============================================================
--- 🔌 CONNECTION REGISTRY (old sessions)
+-- 🔌 CONNECTION REGISTRY
 -- ============================================================
 local CONN_KEY = "_ReigaX_v7_connections"
 local connRegistry = _G[CONN_KEY]
@@ -60,14 +64,12 @@ _G[CONN_KEY] = {}
 connRegistry = _G[CONN_KEY]
 
 local function trackConnection(conn)
-	if type(connRegistry) == "table" then
-		table.insert(connRegistry, conn)
-	end
+	if type(connRegistry) == "table" then table.insert(connRegistry, conn) end
 	return conn
 end
 
 -- ============================================================
--- 🧹 CLEANUP OLD SESSIONS (v5 / v6 / v7)
+-- 🧹 CLEANUP OLD SESSIONS
 -- ============================================================
 local function cleanupOldSessions()
 	local names = {
@@ -99,7 +101,7 @@ local function mkC(r,p) local c=Instance.new("UICorner");c.CornerRadius=UDim.new
 local function mkS(cl,th,p) local s=Instance.new("UIStroke");s.Color=cl;s.Thickness=th;s.Parent=p;return s end
 local function Fr(bg,sz,pos,par,cr)
 	local f=Instance.new("Frame");f.BackgroundColor3=bg;f.Size=sz;f.Position=pos
-	f.BorderSizePixel=0;f.Parent=par;if cr then mkC(cr,f) end;return f
+	f.BorderSizePixel=0;f.Parent=par;if cr and cr > 0 then mkC(cr,f) end;return f
 end
 local function Lb(txt,sz,pos,cl,fs,fnt,par,xa,wrap)
 	local l=Instance.new("TextLabel");l.Text=txt;l.Size=sz;l.Position=pos
@@ -257,6 +259,7 @@ local function runLoadingScreen()
 
 	local LCard = Fr(THEME.bg_mid, UDim2.new(0, 280, 0, 300), UDim2.new(0.5,-140,0.5,-150), LBack)
 	mkC(22, LCard)
+	LCard.ClipsDescendants = true
 	local lcStr = mkS(THEME.accent, 1.5, LCard); lcStr.Transparency = 0.4
 	local lcGrad = Instance.new("UIGradient")
 	lcGrad.Color = ColorSequence.new{
@@ -347,7 +350,7 @@ SG.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
 SG.Parent = (gethui and gethui()) or LP.PlayerGui
 
 -- ============================================================
--- OPEN BUTTON (48x48 with logo)
+-- OPEN BUTTON
 -- ============================================================
 local OB_SIZE = 48
 local OB = Bt("", UDim2.new(0, OB_SIZE, 0, OB_SIZE), UDim2.new(0, 10, 0.5, -OB_SIZE/2), THEME.bg_mid, THEME.text, 22, SG)
@@ -402,30 +405,23 @@ UIS.InputChanged:Connect(function(i)
 end)
 
 -- ============================================================
--- MAIN FRAME
+-- MAIN FRAME (🔧 FIXED: ClipsDescendants + no duplicate UICorner)
 -- ============================================================
 local MF = Fr(THEME.bg_dark, UDim2.new(0,450,0,270), UDim2.new(0,200,0,50), SG, 15)
 MF.Visible=false
+MF.ClipsDescendants = true   -- ← FIX: clips inner frames to rounded corners
 local mfStr = mkS(THEME.accent_dim, 1.5, MF); mfStr.Transparency = 0.35
-
-local mfGrad = Instance.new("UIGradient")
-mfGrad.Color = ColorSequence.new{
-	ColorSequenceKeypoint.new(0, Color3.fromRGB(12, 18, 32)),
-	ColorSequenceKeypoint.new(0.5, Color3.fromRGB(8, 12, 22)),
-	ColorSequenceKeypoint.new(1, Color3.fromRGB(12, 18, 32)),
-}
-mfGrad.Rotation = 90; mfGrad.Parent = MF
 
 local isOpen=false
 OB.MouseButton1Click:Connect(function() if not obMoved then isOpen=not isOpen;MF.Visible=isOpen end end)
 
 -- ============================================================
--- TITLE BAR (36px, logo + text + slot + buttons)
+-- TITLE BAR (🔧 FIXED: no UICorner — MF clips to rounded)
 -- ============================================================
-local TB = Fr(THEME.bg_mid, UDim2.new(1,0,0,36), UDim2.new(0,0,0,0), MF, 15)
+local TB = Fr(THEME.bg_mid, UDim2.new(1,0,0,36), UDim2.new(0,0,0,0), MF)  -- no corner
 Fr(THEME.bg_mid, UDim2.new(1,0,0.5,0), UDim2.new(0,0,0,0.5,0), TB)
 
--- Title bar logo (separated from text)
+-- Logo (separated)
 local titleLogo = Instance.new("ImageLabel")
 titleLogo.Size = UDim2.new(0, 22, 0, 22)
 titleLogo.Position = UDim2.new(0, 8, 0.5, -11)
@@ -434,20 +430,17 @@ titleLogo.Image = LOGO_ID
 titleLogo.ScaleType = Enum.ScaleType.Fit
 titleLogo.Parent = TB
 
--- Title text
 Lb("ReigaX", UDim2.new(0, 60, 1, 0), UDim2.new(0, 34, 0, 0), THEME.accent, 13, Enum.Font.GothamBold, TB)
 
--- Version badge
-local verB = Lb("v7.3", UDim2.new(0, 32, 0, 14), UDim2.new(0, 98, 0.5, -7), THEME.accent, 9, Enum.Font.GothamBold, TB, Enum.TextXAlignment.Center)
+local verB = Lb("v7.4", UDim2.new(0, 32, 0, 14), UDim2.new(0, 98, 0.5, -7), THEME.accent, 9, Enum.Font.GothamBold, TB, Enum.TextXAlignment.Center)
 verB.BackgroundColor3 = Color3.fromRGB(0, 50, 80)
 verB.BackgroundTransparency = 0
 mkC(3, verB)
 
--- Accent line below title bar (dynamic color)
 local titleAccent = Fr(THEME.accent, UDim2.new(1,-16,0,1), UDim2.new(0,8,1,-1), TB)
 titleAccent.BackgroundTransparency = 0.35
 
--- Slot page numbers scroll
+-- Slot page numbers
 local SlotSF=Instance.new("ScrollingFrame")
 SlotSF.Size=UDim2.new(1,-234,1,-8);SlotSF.Position=UDim2.new(0,136,0,4)
 SlotSF.BackgroundTransparency=1;SlotSF.BorderSizePixel=0
@@ -466,7 +459,7 @@ SpamB.MouseButton1Click:Connect(function()
 end)
 
 local MinB=Bt("-",UDim2.new(0,24,0,24),UDim2.new(1,-58,0.5,-12),THEME.bg_light,THEME.text_sec,14,TB);mkC(6,MinB)
-local XB=Bt("✕",UDim2.new(0,24,0,24),UDim2.new(1,-30,0.5,-12),Color3.fromRGB(150,45,45),Color3.fromRGB(255,255,255),11,TB);mkC(6,XB)
+local XB=Bt("✕",UDim2.new(0,24,0,24),UDim2.new(1,-30,0.5,-12),Color3.fromRGB(150,45,45),Color3.new(1,1,1),11,TB);mkC(6,XB)
 
 MinB.MouseButton1Click:Connect(function()
 	minimized=not minimized
@@ -475,39 +468,85 @@ MinB.MouseButton1Click:Connect(function()
 end)
 
 -- ============================================================
--- 🚨 CLOSE CONFIRM DIALOG
+-- 🖱️ MF DRAG (🔧 RESTORED)
+-- ============================================================
+local function isOverGuiButton(pos)
+	for _, btn in ipairs({SpamB, MinB, XB}) do
+		if btn then
+			local ap = btn.AbsolutePosition
+			local asz = btn.AbsoluteSize
+			if pos.X >= ap.X and pos.X <= ap.X + asz.X
+			   and pos.Y >= ap.Y and pos.Y <= ap.Y + asz.Y then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local mfDrag, mfDS, mfP0 = false, nil, nil
+TB.InputBegan:Connect(function(i)
+	if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
+	if isOverGuiButton(i.Position) then return end
+	mfDrag = true
+	mfDS = i.Position
+	mfP0 = MF.Position
+	i.Changed:Connect(function()
+		if i.UserInputState == Enum.UserInputState.End then
+			mfDrag = false
+			mfDS = nil
+			mfP0 = nil
+		end
+	end)
+end)
+
+UIS.InputChanged:Connect(function(i)
+	if not mfDrag or not mfDS or not mfP0 then return end
+	if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
+	local d = i.Position - mfDS
+	MF.Position = UDim2.new(
+		mfP0.X.Scale, mfP0.X.Offset + d.X,
+		mfP0.Y.Scale, mfP0.Y.Offset + d.Y
+	)
+end)
+
+-- ============================================================
+-- 🚨 CLOSE CONFIRM DIALOG (🔧 SMALLER + ClipsDescendants)
 -- ============================================================
 local function showCloseConfirm()
 	if _confirmShowing or _destroyed then return end
 	_confirmShowing = true
 
-	-- Backdrop
 	local backdrop = Fr(Color3.new(0,0,0), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), SG)
 	backdrop.BackgroundTransparency = 1
 	backdrop.ZIndex = 200
 	TweenService:Create(backdrop, TweenInfo.new(0.25), {BackgroundTransparency = 0.55}):Play()
 
-	-- Dialog (start at 0 size)
+	-- Smaller dialog: 240×130
 	local CD = Fr(THEME.bg_mid, UDim2.new(0,0,0,0), UDim2.new(0.5,0,0.5,0), SG, 14)
 	CD.ZIndex = 201
+	CD.ClipsDescendants = true   -- ← FIX: clips children to rounded corners
 	local cdStr = mkS(THEME.accent, 1.5, CD); cdStr.Transparency = 0.2
 
-	-- Title
-	local cdTitle = Lb("Are you serious about\nclosing this UI?", UDim2.new(1,-24,0,60), UDim2.new(0,12,0,16), THEME.text, 13, Enum.Font.GothamBold, CD, Enum.TextXAlignment.Center, true)
+	-- Title text
+	local cdTitle = Lb("Are you serious about\nclosing this UI?",
+		UDim2.new(0.9, 0, 0, 52),
+		UDim2.new(0.05, 0, 0, 14),
+		THEME.text, 12, Enum.Font.GothamBold, CD, Enum.TextXAlignment.Center, true)
 	cdTitle.ZIndex = 202
 
 	-- Yes button (green)
-	local YesB = Bt("Yes", UDim2.new(0.44,0,0,36), UDim2.new(0.04,0,1,-52), THEME.success, Color3.new(1,1,1), 13, CD)
-	YesB.ZIndex = 202; mkC(8, YesB)
+	local YesB = Bt("Yes", UDim2.new(0.42, 0, 0, 30), UDim2.new(0.06, 0, 1, -42), THEME.success, Color3.new(1,1,1), 12, CD)
+	YesB.ZIndex = 202; mkC(7, YesB)
 
 	-- No button (red)
-	local NoB = Bt("No", UDim2.new(0.44,0,0,36), UDim2.new(0.52,0,1,-52), THEME.danger, Color3.new(1,1,1), 13, CD)
-	NoB.ZIndex = 202; mkC(8, NoB)
+	local NoB = Bt("No", UDim2.new(0.42, 0, 0, 30), UDim2.new(0.52, 0, 1, -42), THEME.danger, Color3.new(1,1,1), 12, CD)
+	NoB.ZIndex = 202; mkC(7, NoB)
 
-	-- Scale-in animation (Back easing)
+	-- Scale-in animation
 	TweenService:Create(CD, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Size = UDim2.new(0, 300, 0, 170),
-		Position = UDim2.new(0.5, -150, 0.5, -85),
+		Size = UDim2.new(0, 240, 0, 130),
+		Position = UDim2.new(0.5, -120, 0.5, -65),
 	}):Play()
 
 	YesB.MouseButton1Click:Connect(function()
@@ -539,12 +578,11 @@ XB.MouseButton1Click:Connect(showCloseConfirm)
 -- ============================================================
 ContentF=Fr(THEME.bg_dark,UDim2.new(1,0,1,-36),UDim2.new(0,0,0,36),MF);ContentF.BackgroundTransparency=1
 
--- Left panel (tabs)
+-- Left panel
 local LP2=Fr(Color3.fromRGB(10, 15, 26),UDim2.new(0,110,1,0),UDim2.new(0,0,0,0),ContentF,15)
 Fr(Color3.fromRGB(10, 15, 26),UDim2.new(0.5,0,1,0),UDim2.new(0.5,0,0,0),LP2)
 Fr(Color3.fromRGB(10, 15, 26),UDim2.new(1,0,0,15),UDim2.new(0,0,0,0),LP2)
 
--- Left panel accent (dynamic color)
 local leftAccent = Fr(THEME.accent,UDim2.new(0,2,1,-16),UDim2.new(1,-1,0,8),LP2)
 leftAccent.BackgroundTransparency = 0.2
 
@@ -560,8 +598,6 @@ end
 
 -- Right panel
 local RP=Fr(THEME.bg_dark,UDim2.new(1,-112,1,0),UDim2.new(0,112,0,0),ContentF);RP.BackgroundTransparency=1
-
--- Right panel top accent (dynamic color)
 local rpTopAccent = Fr(THEME.accent,UDim2.new(1,-8,0,1),UDim2.new(0,4,0,0),RP)
 rpTopAccent.BackgroundTransparency = 0.3
 
@@ -576,15 +612,18 @@ ListSF.CanvasSize=UDim2.new(0,0,0,0);ListSF.AutomaticCanvasSize=Enum.AutomaticSi
 do local l=Instance.new("UIListLayout");l.SortOrder=Enum.SortOrder.LayoutOrder;l.Padding=UDim.new(0,2);l.Parent=ListSF end
 
 -- ============================================================
--- DETAIL POPUP
+-- DETAIL POPUP (🔧 ClipsDescendants + DTB no corner)
 -- ============================================================
-local DF=Fr(Color3.fromRGB(14,20,35),UDim2.new(0,300,0,280),UDim2.new(0.5,-150,0.5,-140),SG,13);DF.Visible=false;DF.ZIndex=20
+local DF=Fr(Color3.fromRGB(14,20,35),UDim2.new(0,300,0,280),UDim2.new(0.5,-150,0.5,-140),SG,13)
+DF.Visible=false; DF.ZIndex=20
+DF.ClipsDescendants = true   -- ← FIX
 mkS(THEME.accent, 1, DF).Transparency = 0.4
 
-local DTB=Fr(Color3.fromRGB(18,26,45),UDim2.new(1,0,0,30),UDim2.new(0,0,0,0),DF,13);DTB.ZIndex=20
+local DTB=Fr(Color3.fromRGB(18,26,45),UDim2.new(1,0,0,30),UDim2.new(0,0,0,0),DF)  -- no corner
+DTB.ZIndex=20
 Fr(Color3.fromRGB(18,26,45),UDim2.new(1,0,0.5,0),UDim2.new(0,0,0.5,0),DTB).ZIndex=20
 local DTTit=Lb("Remote:",UDim2.new(1,-36,1,0),UDim2.new(0,10,0,0),THEME.text,12,Enum.Font.GothamBold,DTB);DTTit.ZIndex=21
-local DTX=Bt("✕",UDim2.new(0,20,0,20),UDim2.new(1,-25,0.5,-10),Color3.fromRGB(150,45,45),Color3.fromRGB(255,255,255),9,DTB);DTX.ZIndex=22;mkC(6,DTX)
+local DTX=Bt("✕",UDim2.new(0,20,0,20),UDim2.new(1,-25,0.5,-10),Color3.fromRGB(150,45,45),Color3.new(1,1,1),9,DTB);DTX.ZIndex=22;mkC(6,DTX)
 DTX.MouseButton1Click:Connect(function() DF.Visible=false end)
 
 local DBod=Fr(Color3.fromRGB(14,20,35),UDim2.new(1,0,1,-30),UDim2.new(0,0,0,30),DF);DBod.BackgroundTransparency=1;DBod.ZIndex=20
@@ -862,7 +901,7 @@ local function addEntry(tabName, rname, rtype, path, argItems)
 end
 
 -- ============================================================
--- 🎨 TAB SWITCHING + DYNAMIC COLORS
+-- TAB SWITCHING + DYNAMIC COLORS
 -- ============================================================
 local function updateAccentColors(tabName)
 	if _destroyed then return end
@@ -920,7 +959,7 @@ ClearB.MouseButton1Click:Connect(function()
 end)
 
 -- ============================================================
--- INCOMING HOOK (with _destroyed guard)
+-- INCOMING HOOK
 -- ============================================================
 local hookedIncoming={}; local lastIncomingAt={}
 local function hookIncoming(r)
@@ -1002,7 +1041,4 @@ task.spawn(function()
 end)
 
 setTab("Incoming")
-print("ReigaX Remote Detector v7.3 loaded!")
-print("  Modern UI + Logo + Colored tabs + Close confirm")
-print("  Auto cleanup old sessions (v5/v6/v7)")
-print("  Zero hooks. Hyperion-safe.")
+print("ReigaX Remote Detector v7.4 loaded!")
