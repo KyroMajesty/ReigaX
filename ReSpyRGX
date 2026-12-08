@@ -1,9 +1,5 @@
--- ReigaX Remote Detector v7.0 HYPERION-SAFE
--- ZERO hooks. DEX philosophy (passive read-only).
--- Safe from Invalid Client Behavior (Error 268).
---
--- Incoming: OnClientEvent (API resmi, aman)
--- Outgoing: Passive scan (tidak capture args, tapi user bisa manual)
+-- ReigaX Remote Detector v7.1 HYPERION-SAFE (DRAG FIXED)
+-- ZERO hooks. DEX philosophy. Safe from kick 268.
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
@@ -41,7 +37,6 @@ local function Bt(txt,sz,pos,bg,tc,fs,par)
 	b.Font=Enum.Font.GothamBold;b.BorderSizePixel=0;b.AutoButtonColor=false;b.Parent=par;return b
 end
 
--- Path cache
 local pathCache = setmetatable({}, {__mode="k"})
 local function buildPath(obj)
 	local cached = pathCache[obj]
@@ -66,7 +61,7 @@ local function buildPath(obj)
 end
 
 -- ============================================================
--- SERIALIZER (untuk incoming args saja)
+-- SERIALIZER
 -- ============================================================
 local SKIP_TYPES = {["function"]=true,["thread"]=true,["userdata"]=true}
 local function serVal(v, indent, ctx)
@@ -239,27 +234,51 @@ local TB=Fr(Color3.fromRGB(16,16,24),UDim2.new(1,0,0,32),UDim2.new(0,0,0,0),MF,1
 Fr(Color3.fromRGB(16,16,24),UDim2.new(1,0,0.5,0),UDim2.new(0,0,0.5,0),TB)
 Lb("ReigaX v7 SAFE",UDim2.new(0,140,1,0),UDim2.new(0,10,0,0),Color3.fromRGB(100,220,120),12,Enum.Font.GothamBold,TB)
 
+-- Button position check (rect-based, no GetGuiObjectsAtPosition)
 local function isOverGuiButton(pos)
-	local ok,objs=pcall(function() return SG:GetGuiObjectsAtPosition(pos.X,pos.Y) end)
-	if not ok or not objs then return false end
-	for _,o in ipairs(objs) do if o:IsA("GuiButton") and o~=MF then return true end end
+	for _, btn in ipairs({SpamB or nil, MinB or nil, XB or nil}) do
+		if btn then
+			local ap = btn.AbsolutePosition
+			local asz = btn.AbsoluteSize
+			if pos.X >= ap.X and pos.X <= ap.X + asz.X and
+			   pos.Y >= ap.Y and pos.Y <= ap.Y + asz.Y then
+				return true
+			end
+		end
+	end
 	return false
 end
-local mfDrag,mfDS,mfP0,mfDI=false,nil,nil,nil
+
+-- ============================================================
+-- MF DRAG — FIXED v7.1 (simple flag, no input object matching)
+-- ============================================================
+local mfDrag = false
+local mfDS = nil
+local mfP0 = nil
+
 TB.InputBegan:Connect(function(i)
-	if i.UserInputType~=Enum.UserInputType.MouseButton1 and i.UserInputType~=Enum.UserInputType.Touch then return end
+	if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
 	if isOverGuiButton(i.Position) then return end
-	mfDrag=true;mfDS=i.Position;mfP0=MF.Position
-	i.Changed:Connect(function() if i.UserInputState==Enum.UserInputState.End then mfDrag=false end end)
+	mfDrag = true
+	mfDS = i.Position
+	mfP0 = MF.Position
+	i.Changed:Connect(function()
+		if i.UserInputState == Enum.UserInputState.End then
+			mfDrag = false
+			mfDS = nil
+			mfP0 = nil
+		end
+	end)
 end)
-TB.InputChanged:Connect(function(i)
-	if i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch then mfDI=i end
-end)
+
 UIS.InputChanged:Connect(function(i)
-	if i==mfDI and mfDrag and mfDS then
-		local d=i.Position-mfDS
-		MF.Position=UDim2.new(mfP0.X.Scale,mfP0.X.Offset+d.X,mfP0.Y.Scale,mfP0.Y.Offset+d.Y)
-	end
+	if not mfDrag or not mfDS or not mfP0 then return end
+	if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
+	local d = i.Position - mfDS
+	MF.Position = UDim2.new(
+		mfP0.X.Scale, mfP0.X.Offset + d.X,
+		mfP0.Y.Scale, mfP0.Y.Offset + d.Y
+	)
 end)
 
 local SlotSF=Instance.new("ScrollingFrame")
@@ -619,7 +638,7 @@ ClearB.MouseButton1Click:Connect(function()
 end)
 
 -- ============================================================
--- INCOMING HOOK (SAFE — OnClientEvent hanya, API resmi)
+-- INCOMING HOOK
 -- ============================================================
 local hookedIncoming={}
 local lastIncomingAt={}
@@ -646,11 +665,10 @@ local function hookIncoming(r)
 end
 
 -- ============================================================
--- OUTGOING PASSIVE SCAN (NO HOOK)
+-- OUTGOING PASSIVE SCAN
 -- ============================================================
 local scannedRemotes = {}
 local function rescanOutgoing()
-	-- Clear tab Outcoming
 	local td=tabData.Outcoming
 	for _,sl in ipairs(td.slots) do
 		pcall(function() sl.frame:Destroy() end)
@@ -673,24 +691,26 @@ local function rescanOutgoing()
 		end
 	end
 
-	-- Sort by name
 	table.sort(scannedRemotes, function(a,b) return a.name < b.name end)
 
-	-- Add each as entry (args = empty, user fill manual)
 	for _,rem in ipairs(scannedRemotes) do
 		addEntry("Outcoming", rem.name, rem.type, rem.path, {})
 	end
 
-	if activeTab=="Outcoming" then
-		updateCount()
-	end
+	if activeTab=="Outcoming" then updateCount() end
 end
 
 -- ============================================================
--- BOOT: hook incoming + scan outgoing
+-- BOOT
 -- ============================================================
 for _,v in ipairs(game:GetDescendants()) do pcall(hookIncoming,v) end
 game.DescendantAdded:Connect(function(v) pcall(hookIncoming,v) end)
+
+tabBtns["Outcoming"].MouseButton1Click:Connect(function()
+	if #scannedRemotes == 0 then
+		task.spawn(function() task.wait(0.1); rescanOutgoing() end)
+	end
+end)
 
 task.spawn(function()
 	task.wait(1.5)
@@ -698,22 +718,7 @@ task.spawn(function()
 	print("[ReigaX] Passive scan complete: "..#scannedRemotes.." remotes found")
 end)
 
--- Auto-rescan saat tab Outcoming dibuka (kalau kosong)
-local oldSetTab = setTab
-setTab = function(tab)
-	oldSetTab(tab)
-	if tab == "Outcoming" and #scannedRemotes == 0 then
-		task.spawn(function() task.wait(0.1); rescanOutgoing() end)
-	end
-end
-
--- Patch tab buttons ke setTab baru
-for name,btn in pairs(tabBtns) do
-	btn.MouseButton1Click:Connect(function() setTab(name) end)
-end
-
 setTab("Incoming")
-print("ReigaX Remote Detector v7.0 HYPERION-SAFE loaded!")
-print("  ZERO hooks. DEX philosophy. Safe from kick 268.")
-print("  Incoming: live capture (OnClientEvent, safe API)")
-print("  Outgoing: passive list ("..#scannedRemotes.." remotes)")
+print("ReigaX Remote Detector v7.1 HYPERION-SAFE loaded!")
+print("  Drag: FIXED (flag-based, no input matching)")
+print("  Zero hooks. Safe from kick 268.")
