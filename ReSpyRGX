@@ -1,53 +1,22 @@
--- ReigaX Remote Detector v6.6
--- FIXED from v6.1: no game error, no kick
--- Hook method = hookmetamethod (sama seperti v6.1 yang terbukti tidak kick)
+-- ReigaX Remote Detector v7.0 HYPERION-SAFE
+-- ZERO hooks. DEX philosophy (passive read-only).
+-- Safe from Invalid Client Behavior (Error 268).
+--
+-- Incoming: OnClientEvent (API resmi, aman)
+-- Outgoing: Passive scan (tidak capture args, tapi user bisa manual)
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local LP = Players.LocalPlayer
 
 -- ============================================================
--- ⚙️ SAFETY CONFIG
+-- SPAM BLOCKER CONFIG
 -- ============================================================
-local SAFETY = {
-    ENABLE_OUTGOING     = true,
-    INCOMING_ENABLED    = true,
-    SKIP_WHEN_DEAD      = true,
-
-    SER_MAX_DEPTH       = 3,
-    SER_MAX_ITEMS       = 120,
-    SER_MAX_STR         = 200,
-    SER_TIME_BUDGET     = 0.04,
-
-    ERROR_BUDGET        = 6,
-    ERROR_WINDOW        = 3.0,
-
-    PLAY_COOLDOWN       = 1.0,
-    INCOMING_MIN_GAP    = 0.05,
-
-    SPAM_THRESHOLD      = 8,
-    SPAM_WINDOW         = 1.0,
-    BLOCK_COOLDOWN      = 3.0,
-}
-
--- ============================================================
--- 🛡️ ERROR BUDGET (auto-disable kalau error meledak)
--- ============================================================
-local errorBudget = {count=0, resetAt=tick(), disabled=false}
-local function trackError(tag)
-	if errorBudget.disabled then return true end
-	local now = tick()
-	if now - errorBudget.resetAt > SAFETY.ERROR_WINDOW then
-		errorBudget.count = 0; errorBudget.resetAt = now
-	end
-	errorBudget.count = errorBudget.count + 1
-	if errorBudget.count >= SAFETY.ERROR_BUDGET then
-		errorBudget.disabled = true
-		warn("[ReigaX] AUTO-DISABLE hooks (too many errors: "..tag..")")
-		return true
-	end
-	return false
-end
+local spamBlockEnabled = true
+local SPAM_THRESHOLD = 8
+local SPAM_WINDOW = 1.0
+local BLOCK_COOLDOWN = 3.0
+local spamTrackers = {}
 
 -- ============================================================
 -- HELPERS
@@ -72,7 +41,7 @@ local function Bt(txt,sz,pos,bg,tc,fs,par)
 	b.Font=Enum.Font.GothamBold;b.BorderSizePixel=0;b.AutoButtonColor=false;b.Parent=par;return b
 end
 
--- pathCache: hindari buildPath berulang (fix lag v6.1)
+-- Path cache
 local pathCache = setmetatable({}, {__mode="k"})
 local function buildPath(obj)
 	local cached = pathCache[obj]
@@ -97,22 +66,19 @@ local function buildPath(obj)
 end
 
 -- ============================================================
--- 🧬 SERIALIZER (dengan limits)
+-- SERIALIZER (untuk incoming args saja)
 -- ============================================================
 local SKIP_TYPES = {["function"]=true,["thread"]=true,["userdata"]=true}
-
 local function serVal(v, indent, ctx)
 	indent = indent or "\t"
-	ctx = ctx or {depth=0, items=0, deadline=tick()+SAFETY.SER_TIME_BUDGET}
+	ctx = ctx or {depth=0, items=0, deadline=tick()+0.04}
 	if tick() > ctx.deadline then return '"--[[timeout]]"' end
-	if ctx.items > SAFETY.SER_MAX_ITEMS then return '"--[[maxitems]]"' end
-	if ctx.depth > SAFETY.SER_MAX_DEPTH then return '{--[[depth]]}' end
+	if ctx.items > 120 then return '"--[[max]]"' end
+	if ctx.depth > 3 then return '{--[[depth]]}' end
 	ctx.items = ctx.items + 1; ctx.depth = ctx.depth + 1
-
 	local ok, t = pcall(typeof, v)
 	if not ok then return '"?"' end
 	if SKIP_TYPES[t] then return "nil" end
-
 	if t == "nil" then return "nil"
 	elseif t == "boolean" then return tostring(v)
 	elseif t == "number" then
@@ -126,7 +92,7 @@ local function serVal(v, indent, ctx)
 		return ok2 and s or "0"
 	elseif t == "string" then
 		local ok2, s = pcall(function()
-			local sv = #v > SAFETY.SER_MAX_STR and v:sub(1,SAFETY.SER_MAX_STR).."..." or v
+			local sv = #v > 200 and v:sub(1,200).."..." or v
 			local esc = sv:gsub('\\','\\\\'):gsub('"','\\"'):gsub('\n','\\n'):gsub('\r','\\r'):gsub('\0','\\0')
 			return '"'..esc..'"'
 		end)
@@ -181,20 +147,20 @@ local function serVal(v, indent, ctx)
 			local maxN, count = 0, 0
 			for k in pairs(v) do
 				count = count + 1
-				if count > SAFETY.SER_MAX_ITEMS then break end
+				if count > 120 then break end
 				if type(k)=="number" and k>0 and k==math.floor(k) and k>maxN then maxN=k end
 			end
 			local isArr = (maxN == count)
 			if isArr then
 				for i=1,maxN do
-					if ctx.items > SAFETY.SER_MAX_ITEMS then parts[#parts+1]=ni..'"--[[trunc]]"'; break end
+					if ctx.items > 120 then parts[#parts+1]=ni..'"--[[trunc]]"'; break end
 					parts[#parts+1] = ni..serVal(v[i], ni, ctx)
 				end
 			else
 				local kc = 0
 				for k, val in pairs(v) do
 					kc = kc + 1
-					if kc > SAFETY.SER_MAX_ITEMS then parts[#parts+1]=ni..'--[[trunc]]'; break end
+					if kc > 120 then parts[#parts+1]=ni..'--[[trunc]]'; break end
 					local ks
 					if type(k)=="string" and k:match("^[%a_][%w_]*$") then ks=k
 					elseif type(k)=="number" then ks="["..tostring(k).."]"
@@ -214,7 +180,7 @@ end
 local function serializeArgs(packed)
 	local items = {}
 	local n = packed.n or #packed
-	local ctx = {depth=0, items=0, deadline=tick()+SAFETY.SER_TIME_BUDGET}
+	local ctx = {depth=0, items=0, deadline=tick()+0.04}
 	for i = 1, n do
 		if tick() > ctx.deadline then items[#items+1] = '"--[[timeout]]"'; break end
 		local ok, s = pcall(serVal, packed[i], "\t", ctx)
@@ -237,10 +203,10 @@ local function buildScript(path, method, argItems)
 end
 
 -- ============================================================
--- 🎨 GUI
+-- GUI
 -- ============================================================
 local SG = Instance.new("ScreenGui")
-SG.Name="ReigaXv6";SG.ResetOnSpawn=false
+SG.Name="ReigaXv7";SG.ResetOnSpawn=false
 SG.ZIndexBehavior=Enum.ZIndexBehavior.Sibling;SG.Parent=LP.PlayerGui
 
 local OB=Bt("📡",UDim2.new(0,36,0,36),UDim2.new(0,8,0.5,-18),Color3.fromRGB(20,20,32),Color3.fromRGB(255,255,255),18,SG)
@@ -271,7 +237,7 @@ OB.MouseButton1Click:Connect(function() if not obMoved then isOpen=not isOpen;MF
 
 local TB=Fr(Color3.fromRGB(16,16,24),UDim2.new(1,0,0,32),UDim2.new(0,0,0,0),MF,15)
 Fr(Color3.fromRGB(16,16,24),UDim2.new(1,0,0.5,0),UDim2.new(0,0,0.5,0),TB)
-Lb("ReigaXCode",UDim2.new(0,110,1,0),UDim2.new(0,10,0,0),Color3.fromRGB(100,180,255),12,Enum.Font.GothamBold,TB)
+Lb("ReigaX v7 SAFE",UDim2.new(0,140,1,0),UDim2.new(0,10,0,0),Color3.fromRGB(100,220,120),12,Enum.Font.GothamBold,TB)
 
 local function isOverGuiButton(pos)
 	local ok,objs=pcall(function() return SG:GetGuiObjectsAtPosition(pos.X,pos.Y) end)
@@ -394,8 +360,8 @@ end)
 PlayB.MouseButton1Click:Connect(function()
 	if _isPlaying then return end
 	local now=tick()
-	if now-_lastPlay<SAFETY.PLAY_COOLDOWN then
-		PlayB.Text="Wait...";task.delay(0.5,function() PlayB.Text="Play" end);return
+	if now-_lastPlay<1.0 then
+		PlayB.Text="Wait";task.delay(0.5,function() PlayB.Text="Play" end);return
 	end
 	_lastPlay=now
 	if curScript=="" or #curScript>8000 then
@@ -412,7 +378,7 @@ end)
 
 local function openDetail(rname, rtype, path, argItems)
 	local method=(rtype=="RemoteFunction") and "InvokeServer" or "FireServer"
-	local sc=buildScript(path,method,argItems)
+	local sc=buildScript(path,method,argItems or {})
 	curScript=sc
 	DTTit.Text="Remote: "..tostring(rname)
 	TypeLbl.Text="Type: "..tostring(rtype or "RemoteEvent")
@@ -442,16 +408,15 @@ local function updateCount()
 end
 
 -- Spam blocker
-local spamTrackers={}
 local function spamKey(tab,rn) return tab.."|"..rn end
 local function checkSpam(tabName,rn)
 	if not spamBlockEnabled then return false,nil end
 	local key=spamKey(tabName,rn);local now=tick();local t=spamTrackers[key]
 	if not t then t={calls=0,windowStart=now,blockedUntil=0,blockedCount=0,lastUIUpdate=0};spamTrackers[key]=t end
 	if t.blockedUntil>now then t.blockedCount=t.blockedCount+1;return true,t end
-	if now-t.windowStart>=SAFETY.SPAM_WINDOW then t.calls=0;t.windowStart=now end
+	if now-t.windowStart>=SPAM_WINDOW then t.calls=0;t.windowStart=now end
 	t.calls=t.calls+1
-	if t.calls>SAFETY.SPAM_THRESHOLD then t.blockedUntil=now+SAFETY.BLOCK_COOLDOWN;t.blockedCount=0;return true,t end
+	if t.calls>SPAM_THRESHOLD then t.blockedUntil=now+BLOCK_COOLDOWN;t.blockedCount=0;return true,t end
 	return false,t
 end
 local function findGrp(tn,rn)
@@ -534,7 +499,6 @@ local function addSubRow(g,rn,rt,path,argItems)
 end
 
 local function addEntry(tabName, rname, rtype, path, argItems)
-	if errorBudget.disabled then return end
 	local td=tabData[tabName]
 	if #td.slots==0 then createSlot(tabName) end
 	local slotIdx=td.currentSlot;local slot=td.slots[slotIdx]
@@ -655,22 +619,20 @@ ClearB.MouseButton1Click:Connect(function()
 end)
 
 -- ============================================================
--- 🛡️ INCOMING HOOK (safe, rate-limited)
+-- INCOMING HOOK (SAFE — OnClientEvent hanya, API resmi)
 -- ============================================================
 local hookedIncoming={}
 local lastIncomingAt={}
 local function hookIncoming(r)
-	if not SAFETY.INCOMING_ENABLED then return end
-	if errorBudget.disabled then return end
 	local ok,v=pcall(function() return r:IsA("RemoteEvent") end)
 	if not ok or not v then return end
 	if hookedIncoming[r] then return end
 	hookedIncoming[r]=true
 	r.OnClientEvent:Connect(function(...)
-		if _isPlaying or errorBudget.disabled then return end
+		if _isPlaying then return end
 		local rn=tostring(r.Name);local now=tick()
 		local prev=lastIncomingAt[rn] or 0
-		if now-prev<SAFETY.INCOMING_MIN_GAP then return end
+		if now-prev<0.05 then return end
 		lastIncomingAt[rn]=now
 		local a=table.pack(...)
 		pcall(function()
@@ -682,105 +644,76 @@ local function hookIncoming(r)
 		end)
 	end)
 end
+
+-- ============================================================
+-- OUTGOING PASSIVE SCAN (NO HOOK)
+-- ============================================================
+local scannedRemotes = {}
+local function rescanOutgoing()
+	-- Clear tab Outcoming
+	local td=tabData.Outcoming
+	for _,sl in ipairs(td.slots) do
+		pcall(function() sl.frame:Destroy() end)
+		pcall(function() sl.btn:Destroy() end)
+	end
+	tabData.Outcoming={slots={},groups={},currentSlot=1}
+	createSlot("Outcoming")
+
+	scannedRemotes = {}
+	for _,obj in ipairs(game:GetDescendants()) do
+		local ok,isR = pcall(function()
+			return obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")
+		end)
+		if ok and isR then
+			local okP, path = pcall(buildPath, obj)
+			if okP and path then
+				local rtype = obj:IsA("RemoteFunction") and "RemoteFunction" or "RemoteEvent"
+				table.insert(scannedRemotes, {name=obj.Name, type=rtype, path=path, obj=obj})
+			end
+		end
+	end
+
+	-- Sort by name
+	table.sort(scannedRemotes, function(a,b) return a.name < b.name end)
+
+	-- Add each as entry (args = empty, user fill manual)
+	for _,rem in ipairs(scannedRemotes) do
+		addEntry("Outcoming", rem.name, rem.type, rem.path, {})
+	end
+
+	if activeTab=="Outcoming" then
+		updateCount()
+	end
+end
+
+-- ============================================================
+-- BOOT: hook incoming + scan outgoing
+-- ============================================================
 for _,v in ipairs(game:GetDescendants()) do pcall(hookIncoming,v) end
 game.DescendantAdded:Connect(function(v) pcall(hookIncoming,v) end)
 
--- ============================================================
--- 🛡️ OUTGOING HOOK (v6.1 method + FIXED varargs + async)
--- ============================================================
-local function processOutgoing(rname, rtype, path, packed)
-	if errorBudget.disabled then return end
-	local blocked,spamT=checkSpam("Outcoming",rname)
-	if blocked then updateBlockedUI("Outcoming",rname,spamT);return end
-	local argItems=serializeArgs(packed)
-	addEntry("Outcoming",rname,rtype,path,argItems)
-end
-
-local function installOutgoingHook()
-	if not SAFETY.ENABLE_OUTGOING then
-		warn("[ReigaX] Outgoing DISABLED by config.")
-		return
-	end
-	if not hookmetamethod then
-		warn("[ReigaX] hookmetamethod unavailable. Outgoing OFF.")
-		return
-	end
-
-	local ok, err = pcall(function()
-		hookmetamethod(game, "__namecall", function(self, ...)
-			-- Filter method FIRST (perf)
-			local m
-			pcall(function() m = getnamecallmethod() end)
-			if m ~= "FireServer" and m ~= "InvokeServer" then
-				return self[m](self, ...)  -- FIXED: pass ... langsung
-			end
-
-			-- Guard 1: checkcaller (skip internal game & Play feedback)
-			if checkcaller and checkcaller() then
-				return self[m](self, ...)
-			end
-
-			-- Guard 2: skip when dead (anti-cheat sering cek)
-			if SAFETY.SKIP_WHEN_DEAD then
-				local ch = LP.Character
-				local hum = ch and ch:FindFirstChildOfClass("Humanoid")
-				if not hum or hum.Health <= 0 then
-					return self[m](self, ...)
-				end
-			end
-
-			-- Guard 3: skip when Play button active
-			if _isPlaying then
-				return self[m](self, ...)
-			end
-
-			-- Extract remote info (minimal sync work)
-			local rname, rtype, path
-			local okA, isRE = pcall(function() return self:IsA("RemoteEvent") end)
-			if okA and isRE and m == "FireServer" then
-				local okN, n = pcall(function() return self.Name end)
-				if okN then rname = tostring(n); rtype = "RemoteEvent"; path = buildPath(self) end
-			end
-			if not rname then
-				local okB, isRF = pcall(function() return self:IsA("RemoteFunction") end)
-				if okB and isRF and m == "InvokeServer" then
-					local okN, n = pcall(function() return self.Name end)
-					if okN then rname = "[RF] "..tostring(n); rtype = "RemoteFunction"; path = buildPath(self) end
-				end
-			end
-
-			-- ASYNC processing (no block game thread)
-			if rname then
-				local packed = table.pack(...)
-				task.spawn(function()
-					pcall(processOutgoing, rname, rtype, path, packed)
-				end)
-			end
-
-			-- FIXED: pass varargs through + preserve return value
-			return self[m](self, ...)
-		end)
-	end)
-
-	if ok then
-		print("[ReigaX] Outgoing hook installed (v6.1 method + varargs fixed)")
-	else
-		warn("[ReigaX] Hook install failed: "..tostring(err).." — Outgoing OFF, game safe.")
-	end
-end
-
 task.spawn(function()
-	if not LP.Character then pcall(function() LP.CharacterAdded:Wait() end) end
-	task.wait(2.0)
-	installOutgoingHook()
+	task.wait(1.5)
+	rescanOutgoing()
+	print("[ReigaX] Passive scan complete: "..#scannedRemotes.." remotes found")
 end)
 
--- ============================================================
--- FINALIZE
--- ============================================================
+-- Auto-rescan saat tab Outcoming dibuka (kalau kosong)
+local oldSetTab = setTab
+setTab = function(tab)
+	oldSetTab(tab)
+	if tab == "Outcoming" and #scannedRemotes == 0 then
+		task.spawn(function() task.wait(0.1); rescanOutgoing() end)
+	end
+end
+
+-- Patch tab buttons ke setTab baru
+for name,btn in pairs(tabBtns) do
+	btn.MouseButton1Click:Connect(function() setTab(name) end)
+end
+
 setTab("Incoming")
-print("ReigaX Remote Detector v6.6 loaded!")
-print("  Hook method: hookmetamethod (v6.1 proven no-kick)")
-print("  Varargs: FIXED (no game error)")
-print("  Async addEntry: FIXED (no freeze)")
-print("  Error budget: "..SAFETY.ERROR_BUDGET.." errors / "..SAFETY.ERROR_WINDOW.."s")
+print("ReigaX Remote Detector v7.0 HYPERION-SAFE loaded!")
+print("  ZERO hooks. DEX philosophy. Safe from kick 268.")
+print("  Incoming: live capture (OnClientEvent, safe API)")
+print("  Outgoing: passive list ("..#scannedRemotes.." remotes)")
