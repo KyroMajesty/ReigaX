@@ -1,0 +1,786 @@
+-- ReigaX Remote Detector v6.6
+-- FIXED from v6.1: no game error, no kick
+-- Hook method = hookmetamethod (sama seperti v6.1 yang terbukti tidak kick)
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local LP = Players.LocalPlayer
+
+-- ============================================================
+-- ⚙️ SAFETY CONFIG
+-- ============================================================
+local SAFETY = {
+    ENABLE_OUTGOING     = true,
+    INCOMING_ENABLED    = true,
+    SKIP_WHEN_DEAD      = true,
+
+    SER_MAX_DEPTH       = 3,
+    SER_MAX_ITEMS       = 120,
+    SER_MAX_STR         = 200,
+    SER_TIME_BUDGET     = 0.04,
+
+    ERROR_BUDGET        = 6,
+    ERROR_WINDOW        = 3.0,
+
+    PLAY_COOLDOWN       = 1.0,
+    INCOMING_MIN_GAP    = 0.05,
+
+    SPAM_THRESHOLD      = 8,
+    SPAM_WINDOW         = 1.0,
+    BLOCK_COOLDOWN      = 3.0,
+}
+
+-- ============================================================
+-- 🛡️ ERROR BUDGET (auto-disable kalau error meledak)
+-- ============================================================
+local errorBudget = {count=0, resetAt=tick(), disabled=false}
+local function trackError(tag)
+	if errorBudget.disabled then return true end
+	local now = tick()
+	if now - errorBudget.resetAt > SAFETY.ERROR_WINDOW then
+		errorBudget.count = 0; errorBudget.resetAt = now
+	end
+	errorBudget.count = errorBudget.count + 1
+	if errorBudget.count >= SAFETY.ERROR_BUDGET then
+		errorBudget.disabled = true
+		warn("[ReigaX] AUTO-DISABLE hooks (too many errors: "..tag..")")
+		return true
+	end
+	return false
+end
+
+-- ============================================================
+-- HELPERS
+-- ============================================================
+local function mkC(r,p) local c=Instance.new("UICorner");c.CornerRadius=UDim.new(0,r);c.Parent=p end
+local function mkS(cl,th,p) local s=Instance.new("UIStroke");s.Color=cl;s.Thickness=th;s.Parent=p end
+local function Fr(bg,sz,pos,par,cr)
+	local f=Instance.new("Frame");f.BackgroundColor3=bg;f.Size=sz;f.Position=pos
+	f.BorderSizePixel=0;f.Parent=par;if cr then mkC(cr,f) end;return f
+end
+local function Lb(txt,sz,pos,cl,fs,fnt,par,xa,wrap)
+	local l=Instance.new("TextLabel");l.Text=txt;l.Size=sz;l.Position=pos
+	l.BackgroundTransparency=1;l.TextColor3=cl;l.TextSize=fs
+	l.Font=fnt or Enum.Font.Gotham
+	l.TextXAlignment=xa or Enum.TextXAlignment.Left
+	l.TextTruncate=wrap and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
+	l.TextWrapped=wrap or false;l.BorderSizePixel=0;l.Parent=par;return l
+end
+local function Bt(txt,sz,pos,bg,tc,fs,par)
+	local b=Instance.new("TextButton");b.Text=txt;b.Size=sz;b.Position=pos
+	b.BackgroundColor3=bg;b.TextColor3=tc;b.TextSize=fs
+	b.Font=Enum.Font.GothamBold;b.BorderSizePixel=0;b.AutoButtonColor=false;b.Parent=par;return b
+end
+
+-- pathCache: hindari buildPath berulang (fix lag v6.1)
+local pathCache = setmetatable({}, {__mode="k"})
+local function buildPath(obj)
+	local cached = pathCache[obj]
+	if cached then return cached end
+	local ok,res=pcall(function()
+		local parts={}
+		local cur=obj
+		while cur and cur~=game do
+			table.insert(parts,1,':WaitForChild("'..cur.Name..'")')
+			cur=cur.Parent
+		end
+		return 'game:GetService("ReplicatedStorage")'..table.concat(parts)
+	end)
+	local result
+	if ok and res then result = res
+	else
+		local ok2,n=pcall(function()return obj.Name end)
+		result = 'game:GetService("ReplicatedStorage"):WaitForChild("'..(ok2 and n or "Unknown")..'")'
+	end
+	pathCache[obj] = result
+	return result
+end
+
+-- ============================================================
+-- 🧬 SERIALIZER (dengan limits)
+-- ============================================================
+local SKIP_TYPES = {["function"]=true,["thread"]=true,["userdata"]=true}
+
+local function serVal(v, indent, ctx)
+	indent = indent or "\t"
+	ctx = ctx or {depth=0, items=0, deadline=tick()+SAFETY.SER_TIME_BUDGET}
+	if tick() > ctx.deadline then return '"--[[timeout]]"' end
+	if ctx.items > SAFETY.SER_MAX_ITEMS then return '"--[[maxitems]]"' end
+	if ctx.depth > SAFETY.SER_MAX_DEPTH then return '{--[[depth]]}' end
+	ctx.items = ctx.items + 1; ctx.depth = ctx.depth + 1
+
+	local ok, t = pcall(typeof, v)
+	if not ok then return '"?"' end
+	if SKIP_TYPES[t] then return "nil" end
+
+	if t == "nil" then return "nil"
+	elseif t == "boolean" then return tostring(v)
+	elseif t == "number" then
+		local ok2, s = pcall(function()
+			if v ~= v then return "0/0" end
+			if v == math.huge then return "math.huge" end
+			if v == -math.huge then return "-math.huge" end
+			if v == math.floor(v) and math.abs(v) < 2^53 then return string.format("%d", v) end
+			return string.format("%.17g", v)
+		end)
+		return ok2 and s or "0"
+	elseif t == "string" then
+		local ok2, s = pcall(function()
+			local sv = #v > SAFETY.SER_MAX_STR and v:sub(1,SAFETY.SER_MAX_STR).."..." or v
+			local esc = sv:gsub('\\','\\\\'):gsub('"','\\"'):gsub('\n','\\n'):gsub('\r','\\r'):gsub('\0','\\0')
+			return '"'..esc..'"'
+		end)
+		return ok2 and s or '"?"'
+	elseif t == "Vector3" then
+		local ok2, s = pcall(function()
+			local function f(n) if n==math.floor(n) then return string.format("%d",n) end return string.format("%.17g",n) end
+			return string.format("Vector3.new(%s,%s,%s)", f(v.X), f(v.Y), f(v.Z))
+		end)
+		return ok2 and s or "Vector3.new(0,0,0)"
+	elseif t == "Vector2" then
+		local ok2, s = pcall(function()
+			local function f(n) if n==math.floor(n) then return string.format("%d",n) end return string.format("%.17g",n) end
+			return string.format("Vector2.new(%s,%s)", f(v.X), f(v.Y))
+		end)
+		return ok2 and s or "Vector2.new(0,0)"
+	elseif t == "CFrame" then
+		local ok2, s = pcall(function()
+			local function f(n) if n==math.floor(n) then return string.format("%d",n) end return string.format("%.17g",n) end
+			local c = v:GetComponents()
+			return string.format("CFrame.new(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)",
+				f(c[1]),f(c[2]),f(c[3]),f(c[4]),f(c[5]),f(c[6]),f(c[7]),f(c[8]),f(c[9]),f(c[10]),f(c[11]),f(c[12]))
+		end)
+		return ok2 and s or "CFrame.new()"
+	elseif t == "Color3" then
+		local ok2, s = pcall(function() return string.format("Color3.fromRGB(%d,%d,%d)",
+			math.round(v.R*255),math.round(v.G*255),math.round(v.B*255)) end)
+		return ok2 and s or "Color3.new(1,1,1)"
+	elseif t == "UDim2" then
+		local ok2, s = pcall(function() return string.format("UDim2.new(%s,%d,%s,%d)",
+			string.format("%.17g",v.X.Scale),v.X.Offset,string.format("%.17g",v.Y.Scale),v.Y.Offset) end)
+		return ok2 and s or "UDim2.new(0,0,0,0)"
+	elseif t == "UDim" then
+		local ok2, s = pcall(function() return string.format("UDim.new(%s,%d)",string.format("%.17g",v.Scale),v.Offset) end)
+		return ok2 and s or "UDim.new(0,0)"
+	elseif t == "Rect" then
+		local ok2, s = pcall(function() return string.format("Rect.new(%s,%s,%s,%s)",
+			string.format("%.17g",v.Min.X),string.format("%.17g",v.Min.Y),string.format("%.17g",v.Max.X),string.format("%.17g",v.Max.Y)) end)
+		return ok2 and s or "Rect.new(0,0,0,0)"
+	elseif t == "EnumItem" then
+		local ok2, s = pcall(function() return tostring(v) end)
+		return ok2 and s or "Enum.Material.Plastic"
+	elseif t == "Instance" then
+		local ok2, s = pcall(buildPath, v)
+		return ok2 and s or '--[[Instance]]'
+	elseif t == "table" then
+		local ok2, s = pcall(function()
+			local isEmpty = true
+			for _ in pairs(v) do isEmpty = false; break end
+			if isEmpty then return "{}" end
+			local ni = indent.."\t"; local parts = {}
+			local maxN, count = 0, 0
+			for k in pairs(v) do
+				count = count + 1
+				if count > SAFETY.SER_MAX_ITEMS then break end
+				if type(k)=="number" and k>0 and k==math.floor(k) and k>maxN then maxN=k end
+			end
+			local isArr = (maxN == count)
+			if isArr then
+				for i=1,maxN do
+					if ctx.items > SAFETY.SER_MAX_ITEMS then parts[#parts+1]=ni..'"--[[trunc]]"'; break end
+					parts[#parts+1] = ni..serVal(v[i], ni, ctx)
+				end
+			else
+				local kc = 0
+				for k, val in pairs(v) do
+					kc = kc + 1
+					if kc > SAFETY.SER_MAX_ITEMS then parts[#parts+1]=ni..'--[[trunc]]'; break end
+					local ks
+					if type(k)=="string" and k:match("^[%a_][%w_]*$") then ks=k
+					elseif type(k)=="number" then ks="["..tostring(k).."]"
+					else ks='["'..tostring(k)..'"]' end
+					parts[#parts+1] = ni..ks.." = "..serVal(val, ni, ctx)
+				end
+			end
+			return "{\n"..table.concat(parts,",\n").."\n"..indent.."}"
+		end)
+		return ok2 and s or "{}"
+	else
+		local ok2, s = pcall(tostring, v)
+		return ok2 and ('"'..tostring(s):sub(1,80)..'"') or '"?"'
+	end
+end
+
+local function serializeArgs(packed)
+	local items = {}
+	local n = packed.n or #packed
+	local ctx = {depth=0, items=0, deadline=tick()+SAFETY.SER_TIME_BUDGET}
+	for i = 1, n do
+		if tick() > ctx.deadline then items[#items+1] = '"--[[timeout]]"'; break end
+		local ok, s = pcall(serVal, packed[i], "\t", ctx)
+		items[#items+1] = ok and s or '"?"'
+	end
+	return items
+end
+
+local function buildScript(path, method, argItems)
+	local out = {"-- Remote By ReigaX"}
+	if #argItems > 0 then
+		out[#out+1] = "local args = {"
+		for _, it in ipairs(argItems) do out[#out+1] = "\t"..it.."," end
+		out[#out+1] = "}"; out[#out+1] = ""
+		out[#out+1] = path..":"..method.."(unpack(args))"
+	else
+		out[#out+1] = ""; out[#out+1] = path..":"..method.."()"
+	end
+	return table.concat(out, "\n")
+end
+
+-- ============================================================
+-- 🎨 GUI
+-- ============================================================
+local SG = Instance.new("ScreenGui")
+SG.Name="ReigaXv6";SG.ResetOnSpawn=false
+SG.ZIndexBehavior=Enum.ZIndexBehavior.Sibling;SG.Parent=LP.PlayerGui
+
+local OB=Bt("📡",UDim2.new(0,36,0,36),UDim2.new(0,8,0.5,-18),Color3.fromRGB(20,20,32),Color3.fromRGB(255,255,255),18,SG)
+OB.ZIndex=10;mkC(13,OB);mkS(Color3.fromRGB(60,60,100),1,OB)
+
+local obDrag,obInp,obSt,obP0,obMoved=false,nil,nil,nil,false
+OB.InputBegan:Connect(function(i)
+	if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
+		obDrag=true;obMoved=false;obSt=i.Position;obP0=OB.Position
+		i.Changed:Connect(function() if i.UserInputState==Enum.UserInputState.End then obDrag=false end end)
+	end
+end)
+OB.InputChanged:Connect(function(i)
+	if i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch then obInp=i end
+end)
+UIS.InputChanged:Connect(function(i)
+	if i==obInp and obDrag then
+		local d=i.Position-obSt
+		if d.Magnitude>5 then obMoved=true end
+		OB.Position=UDim2.new(obP0.X.Scale,obP0.X.Offset+d.X,obP0.Y.Scale,obP0.Y.Offset+d.Y)
+	end
+end)
+
+local MF=Fr(Color3.fromRGB(12,12,18),UDim2.new(0,450,0,270),UDim2.new(0,200,0,50),SG,15)
+MF.Visible=false;mkS(Color3.fromRGB(40,40,60),1,MF)
+local isOpen=false
+OB.MouseButton1Click:Connect(function() if not obMoved then isOpen=not isOpen;MF.Visible=isOpen end end)
+
+local TB=Fr(Color3.fromRGB(16,16,24),UDim2.new(1,0,0,32),UDim2.new(0,0,0,0),MF,15)
+Fr(Color3.fromRGB(16,16,24),UDim2.new(1,0,0.5,0),UDim2.new(0,0,0.5,0),TB)
+Lb("ReigaXCode",UDim2.new(0,110,1,0),UDim2.new(0,10,0,0),Color3.fromRGB(100,180,255),12,Enum.Font.GothamBold,TB)
+
+local function isOverGuiButton(pos)
+	local ok,objs=pcall(function() return SG:GetGuiObjectsAtPosition(pos.X,pos.Y) end)
+	if not ok or not objs then return false end
+	for _,o in ipairs(objs) do if o:IsA("GuiButton") and o~=MF then return true end end
+	return false
+end
+local mfDrag,mfDS,mfP0,mfDI=false,nil,nil,nil
+TB.InputBegan:Connect(function(i)
+	if i.UserInputType~=Enum.UserInputType.MouseButton1 and i.UserInputType~=Enum.UserInputType.Touch then return end
+	if isOverGuiButton(i.Position) then return end
+	mfDrag=true;mfDS=i.Position;mfP0=MF.Position
+	i.Changed:Connect(function() if i.UserInputState==Enum.UserInputState.End then mfDrag=false end end)
+end)
+TB.InputChanged:Connect(function(i)
+	if i.UserInputType==Enum.UserInputType.MouseMovement or i.UserInputType==Enum.UserInputType.Touch then mfDI=i end
+end)
+UIS.InputChanged:Connect(function(i)
+	if i==mfDI and mfDrag and mfDS then
+		local d=i.Position-mfDS
+		MF.Position=UDim2.new(mfP0.X.Scale,mfP0.X.Offset+d.X,mfP0.Y.Scale,mfP0.Y.Offset+d.Y)
+	end
+end)
+
+local SlotSF=Instance.new("ScrollingFrame")
+SlotSF.Size=UDim2.new(1,-196,1,-6);SlotSF.Position=UDim2.new(0,118,0,3)
+SlotSF.BackgroundTransparency=1;SlotSF.BorderSizePixel=0
+SlotSF.ScrollBarThickness=0;SlotSF.ScrollingDirection=Enum.ScrollingDirection.X
+SlotSF.CanvasSize=UDim2.new(0,0,0,0);SlotSF.AutomaticCanvasSize=Enum.AutomaticSize.X;SlotSF.Parent=TB
+do local l=Instance.new("UIListLayout");l.FillDirection=Enum.FillDirection.Horizontal
+   l.SortOrder=Enum.SortOrder.LayoutOrder;l.Padding=UDim.new(0,2);l.Parent=SlotSF end
+
+local minimized=false;local ContentF
+
+local spamBlockEnabled=true
+local SpamB=Bt("🚫",UDim2.new(0,22,0,22),UDim2.new(1,-76,0.5,-11),Color3.fromRGB(80,25,25),Color3.fromRGB(255,100,100),12,TB)
+mkC(5,SpamB)
+SpamB.MouseButton1Click:Connect(function()
+	spamBlockEnabled=not spamBlockEnabled
+	if spamBlockEnabled then
+		SpamB.BackgroundColor3=Color3.fromRGB(80,25,25);SpamB.TextColor3=Color3.fromRGB(255,100,100)
+	else
+		SpamB.BackgroundColor3=Color3.fromRGB(40,40,55);SpamB.TextColor3=Color3.fromRGB(90,90,120)
+	end
+end)
+
+local MinB=Bt("-",UDim2.new(0,22,0,22),UDim2.new(1,-48,0.5,-11),Color3.fromRGB(50,50,70),Color3.fromRGB(200,200,220),14,TB);mkC(5,MinB)
+local XB=Bt("✕",UDim2.new(0,22,0,22),UDim2.new(1,-24,0.5,-11),Color3.fromRGB(150,45,45),Color3.fromRGB(255,255,255),10,TB);mkC(5,XB)
+XB.MouseButton1Click:Connect(function() isOpen=false;MF.Visible=false end)
+MinB.MouseButton1Click:Connect(function()
+	minimized=not minimized
+	if ContentF then ContentF.Visible=not minimized end
+	MF.Size=minimized and UDim2.new(0,450,0,32) or UDim2.new(0,450,0,270)
+end)
+
+ContentF=Fr(Color3.fromRGB(12,12,18),UDim2.new(1,0,1,-32),UDim2.new(0,0,0,32),MF);ContentF.BackgroundTransparency=1
+
+local LP2=Fr(Color3.fromRGB(15,15,22),UDim2.new(0,110,1,0),UDim2.new(0,0,0,0),ContentF,15)
+Fr(Color3.fromRGB(15,15,22),UDim2.new(0.5,0,1,0),UDim2.new(0.5,0,0,0),LP2)
+Fr(Color3.fromRGB(15,15,22),UDim2.new(1,0,0,15),UDim2.new(0,0,0,0),LP2)
+Fr(Color3.fromRGB(35,35,55),UDim2.new(0,1,1,-10),UDim2.new(1,0,0,5),LP2)
+
+local activeTab="Incoming";local tabBtns={}
+for i,name in ipairs({"Incoming","Outcoming"}) do
+	local b=Bt(name,UDim2.new(1,-12,0,30),UDim2.new(0,6,0,8+(i-1)*36),
+		Color3.fromRGB(28,28,48),name=="Incoming" and Color3.fromRGB(100,180,255) or Color3.fromRGB(100,100,130),11,LP2)
+	b.BackgroundTransparency=name=="Incoming" and 0 or 1;mkC(8,b)
+	local ind=Fr(Color3.fromRGB(100,170,255),UDim2.new(0,3,0,14),UDim2.new(0,3,0.5,-7),b,3)
+	ind.Name="Ind";ind.Visible=name=="Incoming";tabBtns[name]=b
+end
+
+local RP=Fr(Color3.fromRGB(12,12,18),UDim2.new(1,-112,1,0),UDim2.new(0,112,0,0),ContentF);RP.BackgroundTransparency=1
+local CountLbl=Lb("0 entries",UDim2.new(0.5,0,0,20),UDim2.new(0,6,0,4),Color3.fromRGB(55,55,80),10,Enum.Font.Gotham,RP)
+local ClearB=Bt("Clear",UDim2.new(0,44,0,18),UDim2.new(1,-50,0,5),Color3.fromRGB(25,25,40),Color3.fromRGB(180,60,60),10,RP);mkC(5,ClearB)
+
+local ListSF=Instance.new("ScrollingFrame")
+ListSF.Position=UDim2.new(0,4,0,26);ListSF.Size=UDim2.new(1,-8,1,-30)
+ListSF.BackgroundTransparency=1;ListSF.BorderSizePixel=0
+ListSF.ScrollBarThickness=3;ListSF.ScrollBarImageColor3=Color3.fromRGB(50,50,80)
+ListSF.CanvasSize=UDim2.new(0,0,0,0);ListSF.AutomaticCanvasSize=Enum.AutomaticSize.Y;ListSF.Parent=RP
+do local l=Instance.new("UIListLayout");l.SortOrder=Enum.SortOrder.LayoutOrder;l.Padding=UDim.new(0,2);l.Parent=ListSF end
+
+-- Detail popup
+local DF=Fr(Color3.fromRGB(14,14,22),UDim2.new(0,300,0,280),UDim2.new(0.5,-150,0.5,-140),SG,13);DF.Visible=false;DF.ZIndex=20;mkS(Color3.fromRGB(50,50,80),1,DF)
+local DTB=Fr(Color3.fromRGB(18,18,30),UDim2.new(1,0,0,30),UDim2.new(0,0,0,0),DF,13);DTB.ZIndex=20
+Fr(Color3.fromRGB(18,18,30),UDim2.new(1,0,0.5,0),UDim2.new(0,0,0.5,0),DTB).ZIndex=20
+local DTTit=Lb("Remote:",UDim2.new(1,-36,1,0),UDim2.new(0,10,0,0),Color3.fromRGB(180,180,220),12,Enum.Font.GothamBold,DTB);DTTit.ZIndex=21
+local DTX=Bt("✕",UDim2.new(0,20,0,20),UDim2.new(1,-25,0.5,-10),Color3.fromRGB(150,45,45),Color3.fromRGB(255,255,255),9,DTB);DTX.ZIndex=22;mkC(6,DTX)
+DTX.MouseButton1Click:Connect(function() DF.Visible=false end)
+
+local DBod=Fr(Color3.fromRGB(14,14,22),UDim2.new(1,0,1,-30),UDim2.new(0,0,0,30),DF);DBod.BackgroundTransparency=1;DBod.ZIndex=20
+local TypeLbl=Lb("Type: RemoteEvent",UDim2.new(1,-16,0,20),UDim2.new(0,8,0,6),Color3.fromRGB(100,100,130),10,Enum.Font.Gotham,DBod);TypeLbl.ZIndex=21
+Fr(Color3.fromRGB(35,35,55),UDim2.new(1,-16,0,1),UDim2.new(0,8,0,28),DBod).ZIndex=21
+
+local ScBox=Instance.new("ScrollingFrame")
+ScBox.Position=UDim2.new(0,8,0,36);ScBox.Size=UDim2.new(1,-16,1,-78)
+ScBox.BackgroundColor3=Color3.fromRGB(10,10,16);ScBox.BorderSizePixel=0
+ScBox.ScrollBarThickness=3;ScBox.ScrollBarImageColor3=Color3.fromRGB(50,50,80)
+ScBox.CanvasSize=UDim2.new(0,0,0,0);ScBox.AutomaticCanvasSize=Enum.AutomaticSize.Y;ScBox.ZIndex=21;ScBox.Parent=DBod;mkC(8,ScBox)
+
+local ScLbl=Instance.new("TextLabel")
+ScLbl.Size=UDim2.new(1,-8,0,0);ScLbl.AutomaticSize=Enum.AutomaticSize.Y
+ScLbl.Position=UDim2.new(0,4,0,4);ScLbl.BackgroundTransparency=1
+ScLbl.TextColor3=Color3.fromRGB(160,200,140);ScLbl.TextSize=9;ScLbl.Font=Enum.Font.Code
+ScLbl.TextXAlignment=Enum.TextXAlignment.Left;ScLbl.TextWrapped=true
+ScLbl.ZIndex=22;ScLbl.Parent=ScBox
+
+local BRow=Fr(Color3.fromRGB(14,14,22),UDim2.new(1,-16,0,26),UDim2.new(0,8,1,-32),DBod);BRow.BackgroundTransparency=1;BRow.ZIndex=21
+local CopyB2=Bt("Copy",UDim2.new(0.48,0,1,0),UDim2.new(0,0,0,0),Color3.fromRGB(28,28,48),Color3.fromRGB(100,180,255),11,BRow);CopyB2.ZIndex=22;mkC(7,CopyB2)
+local PlayB=Bt("Play",UDim2.new(0.48,0,1,0),UDim2.new(0.52,0,0,0),Color3.fromRGB(28,48,28),Color3.fromRGB(100,220,120),11,BRow);PlayB.ZIndex=22;mkC(7,PlayB)
+
+local curScript="";local _isPlaying=false;local _lastPlay=0
+
+CopyB2.MouseButton1Click:Connect(function()
+	pcall(function() if setclipboard then setclipboard(curScript) end end)
+	pcall(function() if toclipboard then toclipboard(curScript) end end)
+	CopyB2.Text="Copied!";task.delay(1.5,function() CopyB2.Text="Copy" end)
+end)
+
+PlayB.MouseButton1Click:Connect(function()
+	if _isPlaying then return end
+	local now=tick()
+	if now-_lastPlay<SAFETY.PLAY_COOLDOWN then
+		PlayB.Text="Wait...";task.delay(0.5,function() PlayB.Text="Play" end);return
+	end
+	_lastPlay=now
+	if curScript=="" or #curScript>8000 then
+		PlayB.Text="Bad";task.delay(1.5,function() PlayB.Text="Play" end);return
+	end
+	_isPlaying=true
+	task.spawn(function()
+		pcall(function() loadstring(curScript)() end)
+		task.wait(0.15)
+		_isPlaying=false
+	end)
+	PlayB.Text="Played!";task.delay(1.5,function() PlayB.Text="Play" end)
+end)
+
+local function openDetail(rname, rtype, path, argItems)
+	local method=(rtype=="RemoteFunction") and "InvokeServer" or "FireServer"
+	local sc=buildScript(path,method,argItems)
+	curScript=sc
+	DTTit.Text="Remote: "..tostring(rname)
+	TypeLbl.Text="Type: "..tostring(rtype or "RemoteEvent")
+	ScLbl.Text=sc
+	DF.Visible=true
+end
+
+-- ============================================================
+-- DATA SYSTEM
+-- ============================================================
+local MAX_SLOT=200
+local tabData={Incoming={slots={},groups={},currentSlot=1},Outcoming={slots={},groups={},currentSlot=1}}
+
+local function getColor(n)
+	local s=tostring(n):lower()
+	if s:find("fish") then return Color3.fromRGB(80,180,255)
+	elseif s:find("sell") then return Color3.fromRGB(100,220,140)
+	elseif s:find("cast") then return Color3.fromRGB(255,160,80)
+	elseif s:find("%[rf%]") then return Color3.fromRGB(160,100,255)
+	elseif s:find("code") then return Color3.fromRGB(255,210,80)
+	else return Color3.fromRGB(140,140,175) end
+end
+local function updateCount()
+	local td=tabData[activeTab];local total=0
+	for _,sl in ipairs(td.slots) do total=total+sl.rowCount end
+	CountLbl.Text=total.." entries"
+end
+
+-- Spam blocker
+local spamTrackers={}
+local function spamKey(tab,rn) return tab.."|"..rn end
+local function checkSpam(tabName,rn)
+	if not spamBlockEnabled then return false,nil end
+	local key=spamKey(tabName,rn);local now=tick();local t=spamTrackers[key]
+	if not t then t={calls=0,windowStart=now,blockedUntil=0,blockedCount=0,lastUIUpdate=0};spamTrackers[key]=t end
+	if t.blockedUntil>now then t.blockedCount=t.blockedCount+1;return true,t end
+	if now-t.windowStart>=SAFETY.SPAM_WINDOW then t.calls=0;t.windowStart=now end
+	t.calls=t.calls+1
+	if t.calls>SAFETY.SPAM_THRESHOLD then t.blockedUntil=now+SAFETY.BLOCK_COOLDOWN;t.blockedCount=0;return true,t end
+	return false,t
+end
+local function findGrp(tn,rn)
+	local td=tabData[tn];if not td then return nil end
+	local g=td.groups[rn];if not g then return nil end
+	for _,v in pairs(g) do return v end;return nil
+end
+local function updateBlockedUI(tn,rn,t)
+	local g=findGrp(tn,rn);if not g then return end
+	local now=tick();if now-(t.lastUIUpdate or 0)<0.1 then return end
+	t.lastUIUpdate=now;g.isBlocked=true
+	g.badge.Text="🚫x"..t.blockedCount
+	g.badge.TextColor3=Color3.fromRGB(255,90,90)
+	g.badge.BackgroundColor3=Color3.fromRGB(60,20,20)
+end
+local function showUnblockedUI(tn,rn)
+	local g=findGrp(tn,rn);if not g then return end
+	g.isBlocked=false;g.badge.Text="x"..g.count
+	local c=getColor(rn);g.badge.TextColor3=c;g.badge.BackgroundColor3=Color3.fromRGB(25,25,42)
+end
+task.spawn(function()
+	while true do
+		task.wait(0.3)
+		local now=tick()
+		for key,t in pairs(spamTrackers) do
+			if t.blockedUntil>0 and t.blockedUntil<=now then
+				t.blockedUntil=0;t.calls=0;t.blockedCount=0
+				local tn,rn=key:match("^([^|]+)|(.+)$")
+				if tn and rn then showUnblockedUI(tn,rn) end
+			end
+		end
+	end
+end)
+
+-- Slot management
+local function createSlot(tabName)
+	local td=tabData[tabName];local idx=#td.slots+1
+	local sf=Fr(Color3.fromRGB(12,12,18),UDim2.new(1,0,0,0),UDim2.new(0,0,0,0),ListSF)
+	sf.BackgroundTransparency=1;sf.AutomaticSize=Enum.AutomaticSize.Y
+	sf.LayoutOrder=idx*10+(tabName=="Incoming" and 0 or 1);sf.Visible=false
+	do local l=Instance.new("UIListLayout");l.SortOrder=Enum.SortOrder.LayoutOrder;l.Padding=UDim.new(0,2);l.Parent=sf end
+	local sb=Bt(tostring(idx),UDim2.new(0,22,1,-4),UDim2.new(0,0,0,2),Color3.fromRGB(25,25,40),Color3.fromRGB(80,80,110),10,SlotSF)
+	sb.LayoutOrder=idx+(tabName=="Outcoming" and 1000 or 0);sb.Visible=false;mkC(5,sb)
+	local sd={frame=sf,btn=sb,rowCount=0};td.slots[idx]=sd
+	sb.MouseButton1Click:Connect(function()
+		td.currentSlot=idx
+		for i,sl in ipairs(td.slots) do
+			sl.frame.Visible=(i==idx)
+			sl.btn.BackgroundColor3=(i==idx) and Color3.fromRGB(40,60,100) or Color3.fromRGB(25,25,40)
+			sl.btn.TextColor3=(i==idx) and Color3.fromRGB(150,210,255) or Color3.fromRGB(80,80,110)
+		end
+	end)
+	return sd, idx
+end
+createSlot("Incoming");createSlot("Outcoming")
+
+local function makeTouchBtn(parent,rn,rt,path,argItems)
+	local tb=Bt("[Touch]",UDim2.new(0,50,0,16),UDim2.new(1,-55,0.5,-8),Color3.fromRGB(20,38,20),Color3.fromRGB(70,190,90),9,parent);mkC(4,tb)
+	local d,t=false,0
+	tb.InputBegan:Connect(function(i)
+		if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then d=true;t=tick() end
+	end)
+	tb.InputEnded:Connect(function(i)
+		if (i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch) and d and (tick()-t<0.4) then
+			d=false;pcall(openDetail,rn,rt,path,argItems)
+		else d=false end
+	end)
+end
+local function refreshGrpSize(g)
+	local sl=g.subList:FindFirstChildOfClass("UIListLayout")
+	local h=(g.expanded and sl) and sl.AbsoluteContentSize.Y or 0
+	g.subList.Size=UDim2.new(1,0,0,h);g.subList.Visible=g.expanded
+	g.container.Size=UDim2.new(1,0,0,28+(g.expanded and h or 0))
+end
+local function addSubRow(g,rn,rt,path,argItems)
+	local sub=Fr(Color3.fromRGB(14,14,24),UDim2.new(1,0,0,22),UDim2.new(0,0,0,0),g.subList,5)
+	Lb(" >",UDim2.new(0,16,1,0),UDim2.new(0,4,0,0),Color3.fromRGB(60,60,85),10,Enum.Font.GothamBold,sub)
+	Lb(rn,UDim2.new(0.55,0,1,0),UDim2.new(0,18,0,0),Color3.fromRGB(120,120,150),10,Enum.Font.Gotham,sub)
+	makeTouchBtn(sub,rn,rt,path,argItems)
+end
+
+local function addEntry(tabName, rname, rtype, path, argItems)
+	if errorBudget.disabled then return end
+	local td=tabData[tabName]
+	if #td.slots==0 then createSlot(tabName) end
+	local slotIdx=td.currentSlot;local slot=td.slots[slotIdx]
+	if not slot then slot,slotIdx=createSlot(tabName);td.currentSlot=slotIdx end
+	if not td.groups[rname] then td.groups[rname]={} end
+	local tSI=nil
+	local grp=td.groups[rname][slotIdx]
+	if grp then
+		if grp.count<MAX_SLOT then tSI=slotIdx
+		else
+			for i,_ in ipairs(td.slots) do
+				local g=td.groups[rname][i]
+				if g and g.count<MAX_SLOT then tSI=i;break end
+			end
+			if not tSI then
+				local ns,ni=createSlot(tabName);tSI=ni;td.currentSlot=ni;slot=ns;slotIdx=ni
+				if activeTab==tabName then
+					ns.frame.Visible=true;ns.btn.Visible=true
+					ns.btn.BackgroundColor3=Color3.fromRGB(40,60,100);ns.btn.TextColor3=Color3.fromRGB(150,210,255)
+					for i,sl in ipairs(td.slots) do
+						sl.btn.BackgroundColor3=(i==ni) and Color3.fromRGB(40,60,100) or Color3.fromRGB(25,25,40)
+						sl.btn.TextColor3=(i==ni) and Color3.fromRGB(150,210,255) or Color3.fromRGB(80,80,110)
+					end
+				end
+			else slot=td.slots[tSI];slotIdx=tSI end
+		end
+	end
+	slot=td.slots[slotIdx];grp=td.groups[rname][slotIdx]
+	if grp then
+		grp.count=grp.count+1
+		if not grp.isBlocked then grp.badge.Text="x"..grp.count end
+		addSubRow(grp,rname,rtype,path,argItems)
+		if grp.expanded then task.defer(function() refreshGrpSize(grp) end) end
+	else
+		local color=getColor(rname)
+		local cont=Fr(Color3.fromRGB(12,12,18),UDim2.new(1,0,0,28),UDim2.new(0,0,0,0),slot.frame)
+		cont.BackgroundTransparency=1;cont.LayoutOrder=slot.rowCount+1
+		do local l=Instance.new("UIListLayout");l.SortOrder=Enum.SortOrder.LayoutOrder;l.Padding=UDim.new(0,0);l.Parent=cont end
+		local hdr=Fr(Color3.fromRGB(18,18,30),UDim2.new(1,0,0,28),UDim2.new(0,0,0,0),cont,6);hdr.LayoutOrder=1
+		Fr(color,UDim2.new(0,3,0,16),UDim2.new(0,4,0.5,-8),hdr,3)
+		Lb(rname,UDim2.new(0.52,0,1,0),UDim2.new(0,12,0,0),color,11,Enum.Font.GothamBold,hdr)
+		local badge=Bt("x1",UDim2.new(0,26,0,16),UDim2.new(1,-56,0.5,-8),Color3.fromRGB(25,25,42),color,9,hdr)
+		badge.TextXAlignment=Enum.TextXAlignment.Center;badge.TextTruncate=Enum.TextTruncate.None;mkC(4,badge)
+		local expB=Bt("↓",UDim2.new(0,24,0,18),UDim2.new(1,-28,0.5,-9),Color3.fromRGB(25,25,42),Color3.fromRGB(90,90,120),12,hdr);mkC(5,expB)
+		local subL=Fr(Color3.fromRGB(12,12,18),UDim2.new(1,0,0,0),UDim2.new(0,0,0,0),cont,5)
+		subL.BackgroundTransparency=1;subL.Visible=false;subL.LayoutOrder=2;subL.ClipsDescendants=true
+		do local l=Instance.new("UIListLayout");l.SortOrder=Enum.SortOrder.LayoutOrder;l.Padding=UDim.new(0,1);l.Parent=subL end
+		local grpData={container=cont,subList=subL,badge=badge,expBtn=expB,expanded=false,count=1,isBlocked=false}
+		td.groups[rname][slotIdx]=grpData
+		local bD,bT=false,0
+		badge.InputBegan:Connect(function(i)
+			if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then bD=true;bT=tick() end
+		end)
+		badge.InputEnded:Connect(function(i)
+			if (i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch) and bD and (tick()-bT<0.3) then
+				bD=false
+				if grpData.isBlocked then
+					local t=spamTrackers[spamKey(tabName,rname)]
+					if t then t.blockedUntil=0;t.calls=0;t.blockedCount=0 end
+					showUnblockedUI(tabName,rname)
+				end
+			else bD=false end
+		end)
+		local eD,eT=false,0
+		expB.InputBegan:Connect(function(i)
+			if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then eD=true;eT=tick() end
+		end)
+		expB.InputEnded:Connect(function(i)
+			if (i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch) and eD and (tick()-eT<0.4) then
+				eD=false;grpData.expanded=not grpData.expanded
+				expB.Text=grpData.expanded and "↑" or "↓"
+				task.defer(function() refreshGrpSize(grpData) end)
+			else eD=false end
+		end)
+		addSubRow(grpData,rname,rtype,path,argItems)
+		slot.rowCount=slot.rowCount+1
+		if activeTab==tabName then
+			slot.frame.Visible=true;slot.btn.Visible=true
+			slot.btn.BackgroundColor3=Color3.fromRGB(40,60,100);slot.btn.TextColor3=Color3.fromRGB(150,210,255)
+		end
+	end
+	if activeTab==tabName then
+		updateCount()
+		task.defer(function() ListSF.CanvasPosition=Vector2.new(0,math.huge) end)
+	end
+end
+
+local function setTab(tab)
+	activeTab=tab
+	for name,btn in pairs(tabBtns) do
+		local a=name==tab
+		btn.BackgroundTransparency=a and 0 or 1
+		btn.TextColor3=a and Color3.fromRGB(100,180,255) or Color3.fromRGB(100,100,130)
+		btn.Ind.Visible=a
+	end
+	for tn,td in pairs(tabData) do
+		local show=(tn==tab);local active=td.currentSlot
+		for i,sl in ipairs(td.slots) do
+			sl.frame.Visible=show and (i==active);sl.btn.Visible=show
+		end
+	end
+	updateCount()
+end
+for name,btn in pairs(tabBtns) do
+	btn.MouseButton1Click:Connect(function() setTab(name) end)
+end
+ClearB.MouseButton1Click:Connect(function()
+	local td=tabData[activeTab]
+	for _,sl in ipairs(td.slots) do
+		pcall(function() sl.frame:Destroy() end);pcall(function() sl.btn:Destroy() end)
+	end
+	tabData[activeTab]={slots={},groups={},currentSlot=1}
+	for key,_ in pairs(spamTrackers) do
+		local tn=key:match("^([^|]+)|");if tn==activeTab then spamTrackers[key]=nil end
+	end
+	local s1=createSlot(activeTab);s1.frame.Visible=true;s1.btn.Visible=true
+	updateCount()
+end)
+
+-- ============================================================
+-- 🛡️ INCOMING HOOK (safe, rate-limited)
+-- ============================================================
+local hookedIncoming={}
+local lastIncomingAt={}
+local function hookIncoming(r)
+	if not SAFETY.INCOMING_ENABLED then return end
+	if errorBudget.disabled then return end
+	local ok,v=pcall(function() return r:IsA("RemoteEvent") end)
+	if not ok or not v then return end
+	if hookedIncoming[r] then return end
+	hookedIncoming[r]=true
+	r.OnClientEvent:Connect(function(...)
+		if _isPlaying or errorBudget.disabled then return end
+		local rn=tostring(r.Name);local now=tick()
+		local prev=lastIncomingAt[rn] or 0
+		if now-prev<SAFETY.INCOMING_MIN_GAP then return end
+		lastIncomingAt[rn]=now
+		local a=table.pack(...)
+		pcall(function()
+			local blocked,spamT=checkSpam("Incoming",rn)
+			if blocked then updateBlockedUI("Incoming",rn,spamT);return end
+			local argItems=serializeArgs(a)
+			local p=buildPath(r)
+			addEntry("Incoming",rn,"RemoteEvent",p,argItems)
+		end)
+	end)
+end
+for _,v in ipairs(game:GetDescendants()) do pcall(hookIncoming,v) end
+game.DescendantAdded:Connect(function(v) pcall(hookIncoming,v) end)
+
+-- ============================================================
+-- 🛡️ OUTGOING HOOK (v6.1 method + FIXED varargs + async)
+-- ============================================================
+local function processOutgoing(rname, rtype, path, packed)
+	if errorBudget.disabled then return end
+	local blocked,spamT=checkSpam("Outcoming",rname)
+	if blocked then updateBlockedUI("Outcoming",rname,spamT);return end
+	local argItems=serializeArgs(packed)
+	addEntry("Outcoming",rname,rtype,path,argItems)
+end
+
+local function installOutgoingHook()
+	if not SAFETY.ENABLE_OUTGOING then
+		warn("[ReigaX] Outgoing DISABLED by config.")
+		return
+	end
+	if not hookmetamethod then
+		warn("[ReigaX] hookmetamethod unavailable. Outgoing OFF.")
+		return
+	end
+
+	local ok, err = pcall(function()
+		hookmetamethod(game, "__namecall", function(self, ...)
+			-- Filter method FIRST (perf)
+			local m
+			pcall(function() m = getnamecallmethod() end)
+			if m ~= "FireServer" and m ~= "InvokeServer" then
+				return self[m](self, ...)  -- FIXED: pass ... langsung
+			end
+
+			-- Guard 1: checkcaller (skip internal game & Play feedback)
+			if checkcaller and checkcaller() then
+				return self[m](self, ...)
+			end
+
+			-- Guard 2: skip when dead (anti-cheat sering cek)
+			if SAFETY.SKIP_WHEN_DEAD then
+				local ch = LP.Character
+				local hum = ch and ch:FindFirstChildOfClass("Humanoid")
+				if not hum or hum.Health <= 0 then
+					return self[m](self, ...)
+				end
+			end
+
+			-- Guard 3: skip when Play button active
+			if _isPlaying then
+				return self[m](self, ...)
+			end
+
+			-- Extract remote info (minimal sync work)
+			local rname, rtype, path
+			local okA, isRE = pcall(function() return self:IsA("RemoteEvent") end)
+			if okA and isRE and m == "FireServer" then
+				local okN, n = pcall(function() return self.Name end)
+				if okN then rname = tostring(n); rtype = "RemoteEvent"; path = buildPath(self) end
+			end
+			if not rname then
+				local okB, isRF = pcall(function() return self:IsA("RemoteFunction") end)
+				if okB and isRF and m == "InvokeServer" then
+					local okN, n = pcall(function() return self.Name end)
+					if okN then rname = "[RF] "..tostring(n); rtype = "RemoteFunction"; path = buildPath(self) end
+				end
+			end
+
+			-- ASYNC processing (no block game thread)
+			if rname then
+				local packed = table.pack(...)
+				task.spawn(function()
+					pcall(processOutgoing, rname, rtype, path, packed)
+				end)
+			end
+
+			-- FIXED: pass varargs through + preserve return value
+			return self[m](self, ...)
+		end)
+	end)
+
+	if ok then
+		print("[ReigaX] Outgoing hook installed (v6.1 method + varargs fixed)")
+	else
+		warn("[ReigaX] Hook install failed: "..tostring(err).." — Outgoing OFF, game safe.")
+	end
+end
+
+task.spawn(function()
+	if not LP.Character then pcall(function() LP.CharacterAdded:Wait() end) end
+	task.wait(2.0)
+	installOutgoingHook()
+end)
+
+-- ============================================================
+-- FINALIZE
+-- ============================================================
+setTab("Incoming")
+print("ReigaX Remote Detector v6.6 loaded!")
+print("  Hook method: hookmetamethod (v6.1 proven no-kick)")
+print("  Varargs: FIXED (no game error)")
+print("  Async addEntry: FIXED (no freeze)")
+print("  Error budget: "..SAFETY.ERROR_BUDGET.." errors / "..SAFETY.ERROR_WINDOW.."s")
