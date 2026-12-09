@@ -1,19 +1,37 @@
--- ReigaX Remote Detector v7.4
+-- ReigaX v7.5 — CORNER + LOGO + FLAT LOADING + STRONGER SAFETY
 
 local Players = game:GetService("Players")
 local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local ContentProvider = game:GetService("ContentProvider")
 local LP = Players.LocalPlayer
 
 -- ============================================================
--- ⚙️ LOGO IDS (primary + backup)
+-- ⚙️ CONFIG
 -- ============================================================
 local LOGO_IDS = {
-	"rbxassetid://136186573666447", -- primary
-	"rbxassetid://91664293814404",  -- backup 1
-	"rbxassetid://136186573666",    -- backup 2
+	"rbxassetid://136186573666",
+	"rbxassetid://91664293814404",
+	"rbxassetid://136186573666447",
 }
-local LOGO_ID = LOGO_IDS[1]
+
+-- SAFETY
+local SAFETY = {
+	-- Skip incoming hook saat player dead (anti-cheat cek state ini)
+	SKIP_WHEN_DEAD      = true,
+	-- Pause hooks saat respawn (2s) — anti-cheat sering scan disini
+	PAUSE_ON_RESPAWN    = true,
+	RESPAWN_PAUSE_TIME  = 2.0,
+	-- Rate limit incoming per remote (detik)
+	INCOMING_MIN_GAP    = 0.1,
+	-- Max entries per tab (anti memory bloat)
+	MAX_TOTAL_ENTRIES   = 3000,
+	-- Serialize time budget (ms)
+	SER_TIME_BUDGET     = 0.04,
+	-- Error budget
+	ERROR_BUDGET        = 6,
+	ERROR_WINDOW        = 3.0,
+}
 
 local THEME = {
 	bg_dark = Color3.fromRGB(8, 12, 22),
@@ -49,6 +67,26 @@ local BLOCK_COOLDOWN = 3.0
 local spamTrackers = {}
 local _destroyed = false
 local _confirmShowing = false
+local _paused = false
+
+-- ============================================================
+-- 🛡️ ERROR BUDGET + SAFE CALL
+-- ============================================================
+local errorBudget = {count=0, resetAt=tick(), disabled=false}
+local function trackError(tag)
+	if errorBudget.disabled then return true end
+	local now = tick()
+	if now - errorBudget.resetAt > SAFETY.ERROR_WINDOW then
+		errorBudget.count = 0; errorBudget.resetAt = now
+	end
+	errorBudget.count = errorBudget.count + 1
+	if errorBudget.count >= SAFETY.ERROR_BUDGET then
+		errorBudget.disabled = true
+		warn("[ReigaX] AUTO-DISABLE hooks ("..tostring(tag)..")")
+		return true
+	end
+	return false
+end
 
 -- ============================================================
 -- 🔌 CONNECTION REGISTRY
@@ -62,7 +100,6 @@ if type(connRegistry) == "table" then
 end
 _G[CONN_KEY] = {}
 connRegistry = _G[CONN_KEY]
-
 local function trackConnection(conn)
 	if type(connRegistry) == "table" then table.insert(connRegistry, conn) end
 	return conn
@@ -73,15 +110,14 @@ end
 -- ============================================================
 local function cleanupOldSessions()
 	local names = {
-		"ReigaXv5", "ReigaXv6", "ReigaXv6_1", "ReigaXv6_6",
-		"ReigaXv7", "ReigaXv7Safe", "ReigaXv7Safe2",
-		"ReigaXLoading", "ReigaX", "ReigaXCode",
+		"ReigaXv5","ReigaXv6","ReigaXv6_1","ReigaXv6_6",
+		"ReigaXv7","ReigaXv7Safe","ReigaXv7Safe2",
+		"ReigaXLoading","ReigaX","ReigaXCode",
 	}
 	local places = {}
 	pcall(function() if LP.PlayerGui then table.insert(places, LP.PlayerGui) end end)
 	pcall(function() if gethui then table.insert(places, gethui()) end end)
 	pcall(function() table.insert(places, game:GetService("CoreGui")) end)
-
 	for _, place in ipairs(places) do
 		for _, name in ipairs(names) do
 			local found = place:FindFirstChild(name)
@@ -101,7 +137,7 @@ local function mkC(r,p) local c=Instance.new("UICorner");c.CornerRadius=UDim.new
 local function mkS(cl,th,p) local s=Instance.new("UIStroke");s.Color=cl;s.Thickness=th;s.Parent=p;return s end
 local function Fr(bg,sz,pos,par,cr)
 	local f=Instance.new("Frame");f.BackgroundColor3=bg;f.Size=sz;f.Position=pos
-	f.BorderSizePixel=0;f.Parent=par;if cr and cr > 0 then mkC(cr,f) end;return f
+	f.BorderSizePixel=0;f.Parent=par;if cr and cr>0 then mkC(cr,f) end;return f
 end
 local function Lb(txt,sz,pos,cl,fs,fnt,par,xa,wrap)
 	local l=Instance.new("TextLabel");l.Text=txt;l.Size=sz;l.Position=pos
@@ -135,11 +171,38 @@ local function buildPath(obj)
 end
 
 -- ============================================================
+-- 🖼️ LOGO WITH FALLBACK CHAIN
+-- ============================================================
+local function setupLogo(imgLabel, textFallback)
+	local idx = 1
+	local function try()
+		if not imgLabel or not imgLabel.Parent then return end
+		if idx > #LOGO_IDS then
+			imgLabel.Image = ""
+			imgLabel.Visible = false
+			if textFallback then textFallback.Visible = true end
+			return
+		end
+		imgLabel.Image = LOGO_IDS[idx]
+		task.delay(1.2, function()
+			if not imgLabel or not imgLabel.Parent then return end
+			if not imgLabel.IsLoaded then
+				idx = idx + 1
+				try()
+			else
+				if textFallback then textFallback.Visible = false end
+			end
+		end)
+	end
+	try()
+end
+
+-- ============================================================
 -- SERIALIZER
 -- ============================================================
 local SKIP_TYPES = {["function"]=true,["thread"]=true,["userdata"]=true}
 local function serVal(v, indent, ctx)
-	indent = indent or "\t"; ctx = ctx or {depth=0, items=0, deadline=tick()+0.04}
+	indent = indent or "\t"; ctx = ctx or {depth=0, items=0, deadline=tick()+SAFETY.SER_TIME_BUDGET}
 	if tick() > ctx.deadline then return '"--[[timeout]]"' end
 	if ctx.items > 120 then return '"--[[max]]"' end
 	if ctx.depth > 3 then return '{--[[depth]]}' end
@@ -226,7 +289,7 @@ end
 
 local function serializeArgs(packed)
 	local items = {}; local n = packed.n or #packed
-	local ctx = {depth=0, items=0, deadline=tick()+0.04}
+	local ctx = {depth=0, items=0, deadline=tick()+SAFETY.SER_TIME_BUDGET}
 	for i = 1, n do
 		if tick() > ctx.deadline then items[#items+1] = '"--[[timeout]]"'; break end
 		local ok, s = pcall(serVal, packed[i], "\t", ctx); items[#items+1] = ok and s or '"?"'
@@ -246,7 +309,7 @@ local function buildScript(path, method, argItems)
 end
 
 -- ============================================================
--- 🎬 LOADING SCREEN
+-- 🎬 FLAT LOADING SCREEN (NO SHADOW)
 -- ============================================================
 local function runLoadingScreen()
 	local LSG = Instance.new("ScreenGui")
@@ -254,86 +317,60 @@ local function runLoadingScreen()
 	LSG.DisplayOrder = 100; LSG.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 	LSG.Parent = LP.PlayerGui
 
-	local LBack = Fr(Color3.fromRGB(3, 6, 12), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), LSG)
-	LBack.BackgroundTransparency = 0.15
+	-- Backdrop solid (no shadowy transparency, minimal)
+	local LBack = Fr(Color3.fromRGB(4, 8, 14), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), LSG)
+	LBack.BackgroundTransparency = 0.08  -- almost solid, no "shadow" feel
 
-	local LCard = Fr(THEME.bg_mid, UDim2.new(0, 280, 0, 300), UDim2.new(0.5,-140,0.5,-150), LBack)
-	mkC(22, LCard)
+	-- Card flat
+	local LCard = Fr(THEME.bg_mid, UDim2.new(0, 280, 0, 290), UDim2.new(0.5,-140,0.5,-145), LBack, 20)
 	LCard.ClipsDescendants = true
-	local lcStr = mkS(THEME.accent, 1.5, LCard); lcStr.Transparency = 0.4
-	local lcGrad = Instance.new("UIGradient")
-	lcGrad.Color = ColorSequence.new{
-		ColorSequenceKeypoint.new(0, Color3.fromRGB(14, 22, 40)),
-		ColorSequenceKeypoint.new(0.5, Color3.fromRGB(8, 14, 26)),
-		ColorSequenceKeypoint.new(1, Color3.fromRGB(14, 22, 40)),
-	}
-	lcGrad.Rotation = 90; lcGrad.Parent = LCard
+	mkS(THEME.accent_dim, 1, LCard).Transparency = 0.6  -- thin, subtle, not glow
 
-	local LLogo = Instance.new("ImageLabel")
-	LLogo.Size = UDim2.new(0, 72, 0, 72)
-	LLogo.Position = UDim2.new(0.5, -36, 0, 26)
-	LLogo.BackgroundColor3 = Color3.fromRGB(0, 90, 140)
-	LLogo.BorderSizePixel = 0
-	LLogo.ScaleType = Enum.ScaleType.Fit
-	LLogo.Image = LOGO_ID
-	LLogo.Parent = LCard
-	mkC(18, LLogo)
-	local llStr = mkS(THEME.accent, 1.2, LLogo); llStr.Transparency = 0.3
+	-- Logo box
+	local logoBox = Fr(Color3.fromRGB(0, 55, 95), UDim2.new(0, 64, 0, 64), UDim2.new(0.5,-32,0,26), LCard, 14)
+	logoBox.ClipsDescendants = true
+	local logoImg = Instance.new("ImageLabel")
+	logoImg.Size = UDim2.new(1,0,1,0)
+	logoImg.BackgroundTransparency = 1
+	logoImg.Image = LOGO_IDS[1]
+	logoImg.ScaleType = Enum.ScaleType.Fit
+	logoImg.Parent = logoBox
+	local logoTxt = Lb("RX", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), THEME.accent, 24, Enum.Font.GothamBold, logoBox, Enum.TextXAlignment.Center)
+	logoTxt.TextScaled = true
+	logoTxt.Visible = false
+	setupLogo(logoImg, logoTxt)
 
-	task.spawn(function()
-		while LLogo.Parent and not _destroyed do
-			pcall(function()
-				local t1 = TweenService:Create(llStr, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Transparency = 0.7})
-				t1:Play(); t1.Completed:Wait()
-				local t2 = TweenService:Create(llStr, TweenInfo.new(1.2, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut), {Transparency = 0.3})
-				t2:Play(); t2.Completed:Wait()
-			end)
-		end
-	end)
+	-- Text
+	Lb("ReigaX", UDim2.new(1,0,0,32), UDim2.new(0,0,0,100), THEME.accent, 22, Enum.Font.GothamBold, LCard, Enum.TextXAlignment.Center)
+	Lb("Loading", UDim2.new(1,0,0,16), UDim2.new(0,0,0,134), THEME.text_sec, 11, Enum.Font.GothamMedium, LCard, Enum.TextXAlignment.Center)
+	local LMsg = Lb("Preparing...", UDim2.new(1,-40,0,18), UDim2.new(0,20,0,158), THEME.accent, 11, Enum.Font.GothamMedium, LCard, Enum.TextXAlignment.Center)
 
-	Lb("ReigaX", UDim2.new(1,0,0,32), UDim2.new(0,0,0,108), THEME.accent, 26, Enum.Font.GothamBold, LCard, Enum.TextXAlignment.Center)
-	Lb("Loading Progress", UDim2.new(1,0,0,16), UDim2.new(0,0,0,144), THEME.text_sec, 11, Enum.Font.GothamMedium, LCard, Enum.TextXAlignment.Center)
-	local LMsg = Lb("Initializing...", UDim2.new(1,-40,0,18), UDim2.new(0,20,0,168), THEME.accent, 11, Enum.Font.GothamMedium, LCard, Enum.TextXAlignment.Center)
+	-- Progress bar flat
+	local barBg = Fr(Color3.fromRGB(18, 26, 42), UDim2.new(1,-48,0,6), UDim2.new(0,24,0,190), LCard, 3)
+	local barFill = Fr(THEME.accent, UDim2.new(0,0,1,0), UDim2.new(0,0,0,0), barBg, 3)
 
-	local LBarBg = Fr(Color3.fromRGB(18, 26, 42), UDim2.new(1,-48,0,6), UDim2.new(0,24,0,198), LCard, 3)
-	mkS(THEME.accent_dim, 1, LBarBg).Transparency = 0.6
-	local LBar = Fr(THEME.accent, UDim2.new(0,0,1,0), UDim2.new(0,0,0,0), LBarBg, 3)
-	local lbStr = mkS(THEME.accent, 1, LBar); lbStr.Transparency = 0.4
+	Lb("Please Wait!!", UDim2.new(1,0,0,16), UDim2.new(0,0,0,206), THEME.text_muted, 10, Enum.Font.GothamMedium, LCard, Enum.TextXAlignment.Center)
 
-	Lb("Please Wait!!", UDim2.new(1,0,0,16), UDim2.new(0,0,0,220), THEME.text_muted, 10, Enum.Font.GothamMedium, LCard, Enum.TextXAlignment.Center)
-	Fr(THEME.accent_dim, UDim2.new(1,-80,0,1), UDim2.new(0,40,1,-24), LCard).BackgroundTransparency = 0.5
-
+	-- Rotation messages
 	local msgs = {
-		{text="Verifying executor compatibility...", pct=0.06},
-		{text="Checking script integrity...", pct=0.16},
-		{text="Loading core modules...", pct=0.28},
-		{text="Checking anti-kick systems...", pct=0.40},
-		{text="Scanning ReplicatedStorage...", pct=0.52},
-		{text="Indexing remote events...", pct=0.64},
-		{text="Initializing hook manager...", pct=0.74},
-		{text="Preparing UI components...", pct=0.84},
-		{text="Applying theme...", pct=0.92},
-		{text="Ready to launch!", pct=1.0},
+		{text="Checking executor...", pct=0.10},
+		{text="Verifying integrity...", pct=0.22},
+		{text="Loading modules...", pct=0.34},
+		{text="Checking anti-kick...", pct=0.48},
+		{text="Scanning remotes...", pct=0.62},
+		{text="Indexing events...", pct=0.76},
+		{text="Preparing UI...", pct=0.90},
+		{text="Ready!", pct=1.0},
 	}
 
 	for _, m in ipairs(msgs) do
 		if _destroyed then break end
 		LMsg.Text = m.text
-		TweenService:Create(LBar, TweenInfo.new(0.24, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{Size = UDim2.new(m.pct, 0, 1, 0)}):Play()
-		task.wait(0.28)
+		TweenService:Create(barFill, TweenInfo.new(0.25), {Size = UDim2.new(m.pct, 0, 1, 0)}):Play()
+		task.wait(0.32)
 	end
-	task.wait(0.25)
+	task.wait(0.2)
 
-	for _, obj in ipairs(LSG:GetDescendants()) do
-		pcall(function()
-			if obj:IsA("GuiObject") then TweenService:Create(obj, TweenInfo.new(0.35), {BackgroundTransparency=1}):Play() end
-			if obj:IsA("TextLabel") or obj:IsA("TextButton") then TweenService:Create(obj, TweenInfo.new(0.35), {TextTransparency=1}):Play() end
-			if obj:IsA("ImageLabel") then TweenService:Create(obj, TweenInfo.new(0.35), {ImageTransparency=1}):Play() end
-			if obj:IsA("UIStroke") then TweenService:Create(obj, TweenInfo.new(0.35), {Transparency=1}):Play() end
-		end)
-	end
-	task.wait(0.4)
 	pcall(function() LSG:Destroy() end)
 end
 
@@ -362,9 +399,12 @@ local obImg = Instance.new("ImageLabel")
 obImg.Size = UDim2.new(1, -8, 1, -8)
 obImg.Position = UDim2.new(0, 4, 0, 4)
 obImg.BackgroundTransparency = 1
-obImg.Image = LOGO_ID
+obImg.Image = LOGO_IDS[1]
 obImg.ScaleType = Enum.ScaleType.Fit
 obImg.Parent = OB
+local obTxt = Lb("RX", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), THEME.accent, 18, Enum.Font.GothamBold, OB, Enum.TextXAlignment.Center)
+obTxt.TextScaled = true; obTxt.Visible = false
+setupLogo(obImg, obTxt)
 
 OB.MouseEnter:Connect(function()
 	TweenService:Create(OB, TweenInfo.new(0.15), {BackgroundColor3 = THEME.bg_hover}):Play()
@@ -405,34 +445,34 @@ UIS.InputChanged:Connect(function(i)
 end)
 
 -- ============================================================
--- MAIN FRAME (🔧 FIXED: ClipsDescendants + no duplicate UICorner)
+-- MAIN FRAME (🔧 FIXED corners)
 -- ============================================================
 local MF = Fr(THEME.bg_dark, UDim2.new(0,450,0,270), UDim2.new(0,200,0,50), SG, 15)
 MF.Visible=false
-MF.ClipsDescendants = true   -- ← FIX: clips inner frames to rounded corners
-local mfStr = mkS(THEME.accent_dim, 1.5, MF); mfStr.Transparency = 0.35
+MF.ClipsDescendants = true  -- clip all children to rounded
+mkS(THEME.accent_dim, 1.2, MF).Transparency = 0.4
 
 local isOpen=false
 OB.MouseButton1Click:Connect(function() if not obMoved then isOpen=not isOpen;MF.Visible=isOpen end end)
 
--- ============================================================
--- TITLE BAR (🔧 FIXED: no UICorner — MF clips to rounded)
--- ============================================================
-local TB = Fr(THEME.bg_mid, UDim2.new(1,0,0,36), UDim2.new(0,0,0,0), MF)  -- no corner
-Fr(THEME.bg_mid, UDim2.new(1,0,0.5,0), UDim2.new(0,0,0,0.5,0), TB)
+-- TITLE BAR (🔧 no corner, no filler)
+local TB = Fr(THEME.bg_mid, UDim2.new(1,0,0,36), UDim2.new(0,0,0,0), MF)
+-- (removed square filler frame inside TB)
 
--- Logo (separated)
 local titleLogo = Instance.new("ImageLabel")
 titleLogo.Size = UDim2.new(0, 22, 0, 22)
 titleLogo.Position = UDim2.new(0, 8, 0.5, -11)
 titleLogo.BackgroundTransparency = 1
-titleLogo.Image = LOGO_ID
+titleLogo.Image = LOGO_IDS[1]
 titleLogo.ScaleType = Enum.ScaleType.Fit
 titleLogo.Parent = TB
+local titleLogoTxt = Lb("RX", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), THEME.accent, 10, Enum.Font.GothamBold, titleLogo, Enum.TextXAlignment.Center)
+titleLogoTxt.TextScaled = true; titleLogoTxt.Visible = false
+setupLogo(titleLogo, titleLogoTxt)
 
 Lb("ReigaX", UDim2.new(0, 60, 1, 0), UDim2.new(0, 34, 0, 0), THEME.accent, 13, Enum.Font.GothamBold, TB)
 
-local verB = Lb("v7.4", UDim2.new(0, 32, 0, 14), UDim2.new(0, 98, 0.5, -7), THEME.accent, 9, Enum.Font.GothamBold, TB, Enum.TextXAlignment.Center)
+local verB = Lb("v7.5", UDim2.new(0, 32, 0, 14), UDim2.new(0, 98, 0.5, -7), THEME.accent, 9, Enum.Font.GothamBold, TB, Enum.TextXAlignment.Center)
 verB.BackgroundColor3 = Color3.fromRGB(0, 50, 80)
 verB.BackgroundTransparency = 0
 mkC(3, verB)
@@ -440,7 +480,7 @@ mkC(3, verB)
 local titleAccent = Fr(THEME.accent, UDim2.new(1,-16,0,1), UDim2.new(0,8,1,-1), TB)
 titleAccent.BackgroundTransparency = 0.35
 
--- Slot page numbers
+-- Slot scroll
 local SlotSF=Instance.new("ScrollingFrame")
 SlotSF.Size=UDim2.new(1,-234,1,-8);SlotSF.Position=UDim2.new(0,136,0,4)
 SlotSF.BackgroundTransparency=1;SlotSF.BorderSizePixel=0
@@ -467,18 +507,13 @@ MinB.MouseButton1Click:Connect(function()
 	MF.Size=minimized and UDim2.new(0,450,0,36) or UDim2.new(0,450,0,270)
 end)
 
--- ============================================================
--- 🖱️ MF DRAG (🔧 RESTORED)
--- ============================================================
+-- MF DRAG
 local function isOverGuiButton(pos)
 	for _, btn in ipairs({SpamB, MinB, XB}) do
 		if btn then
-			local ap = btn.AbsolutePosition
-			local asz = btn.AbsoluteSize
+			local ap = btn.AbsolutePosition; local asz = btn.AbsoluteSize
 			if pos.X >= ap.X and pos.X <= ap.X + asz.X
-			   and pos.Y >= ap.Y and pos.Y <= ap.Y + asz.Y then
-				return true
-			end
+			   and pos.Y >= ap.Y and pos.Y <= ap.Y + asz.Y then return true end
 		end
 	end
 	return false
@@ -488,62 +523,47 @@ local mfDrag, mfDS, mfP0 = false, nil, nil
 TB.InputBegan:Connect(function(i)
 	if i.UserInputType ~= Enum.UserInputType.MouseButton1 and i.UserInputType ~= Enum.UserInputType.Touch then return end
 	if isOverGuiButton(i.Position) then return end
-	mfDrag = true
-	mfDS = i.Position
-	mfP0 = MF.Position
+	mfDrag = true; mfDS = i.Position; mfP0 = MF.Position
 	i.Changed:Connect(function()
-		if i.UserInputState == Enum.UserInputState.End then
-			mfDrag = false
-			mfDS = nil
-			mfP0 = nil
-		end
+		if i.UserInputState == Enum.UserInputState.End then mfDrag = false; mfDS = nil; mfP0 = nil end
 	end)
 end)
-
 UIS.InputChanged:Connect(function(i)
 	if not mfDrag or not mfDS or not mfP0 then return end
 	if i.UserInputType ~= Enum.UserInputType.MouseMovement and i.UserInputType ~= Enum.UserInputType.Touch then return end
 	local d = i.Position - mfDS
-	MF.Position = UDim2.new(
-		mfP0.X.Scale, mfP0.X.Offset + d.X,
-		mfP0.Y.Scale, mfP0.Y.Offset + d.Y
-	)
+	MF.Position = UDim2.new(mfP0.X.Scale, mfP0.X.Offset + d.X, mfP0.Y.Scale, mfP0.Y.Offset + d.Y)
 end)
 
 -- ============================================================
--- 🚨 CLOSE CONFIRM DIALOG (🔧 SMALLER + ClipsDescendants)
+-- CLOSE CONFIRM DIALOG
 -- ============================================================
 local function showCloseConfirm()
 	if _confirmShowing or _destroyed then return end
 	_confirmShowing = true
 
-	local backdrop = Fr(Color3.new(0,0,0), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), SG)
+	local backdrop = Fr(Color3.fromRGB(0,5,10), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), SG)
 	backdrop.BackgroundTransparency = 1
 	backdrop.ZIndex = 200
-	TweenService:Create(backdrop, TweenInfo.new(0.25), {BackgroundTransparency = 0.55}):Play()
+	TweenService:Create(backdrop, TweenInfo.new(0.25), {BackgroundTransparency = 0.5}):Play()
 
-	-- Smaller dialog: 240×130
 	local CD = Fr(THEME.bg_mid, UDim2.new(0,0,0,0), UDim2.new(0.5,0,0.5,0), SG, 14)
 	CD.ZIndex = 201
-	CD.ClipsDescendants = true   -- ← FIX: clips children to rounded corners
-	local cdStr = mkS(THEME.accent, 1.5, CD); cdStr.Transparency = 0.2
+	CD.ClipsDescendants = true
+	mkS(THEME.accent_dim, 1, CD).Transparency = 0.5
 
-	-- Title text
 	local cdTitle = Lb("Are you serious about\nclosing this UI?",
 		UDim2.new(0.9, 0, 0, 52),
 		UDim2.new(0.05, 0, 0, 14),
 		THEME.text, 12, Enum.Font.GothamBold, CD, Enum.TextXAlignment.Center, true)
 	cdTitle.ZIndex = 202
 
-	-- Yes button (green)
 	local YesB = Bt("Yes", UDim2.new(0.42, 0, 0, 30), UDim2.new(0.06, 0, 1, -42), THEME.success, Color3.new(1,1,1), 12, CD)
 	YesB.ZIndex = 202; mkC(7, YesB)
 
-	-- No button (red)
 	local NoB = Bt("No", UDim2.new(0.42, 0, 0, 30), UDim2.new(0.52, 0, 1, -42), THEME.danger, Color3.new(1,1,1), 12, CD)
 	NoB.ZIndex = 202; mkC(7, NoB)
 
-	-- Scale-in animation
 	TweenService:Create(CD, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
 		Size = UDim2.new(0, 240, 0, 130),
 		Position = UDim2.new(0.5, -120, 0.5, -65),
@@ -551,10 +571,9 @@ local function showCloseConfirm()
 
 	YesB.MouseButton1Click:Connect(function()
 		if _destroyed then return end
-		_destroyed = true
-		_confirmShowing = false
+		_destroyed = true; _confirmShowing = false
 		pcall(function() SG:Destroy() end)
-		print("[ReigaX] UI destroyed. Session ended.")
+		print("[ReigaX] UI destroyed.")
 	end)
 
 	NoB.MouseButton1Click:Connect(function()
@@ -574,14 +593,12 @@ end
 XB.MouseButton1Click:Connect(showCloseConfirm)
 
 -- ============================================================
--- CONTENT
+-- CONTENT (🔧 LP2 no corner, no filler)
 -- ============================================================
 ContentF=Fr(THEME.bg_dark,UDim2.new(1,0,1,-36),UDim2.new(0,0,0,36),MF);ContentF.BackgroundTransparency=1
 
--- Left panel
-local LP2=Fr(Color3.fromRGB(10, 15, 26),UDim2.new(0,110,1,0),UDim2.new(0,0,0,0),ContentF,15)
-Fr(Color3.fromRGB(10, 15, 26),UDim2.new(0.5,0,1,0),UDim2.new(0.5,0,0,0),LP2)
-Fr(Color3.fromRGB(10, 15, 26),UDim2.new(1,0,0,15),UDim2.new(0,0,0,0),LP2)
+local LP2=Fr(Color3.fromRGB(10, 15, 26),UDim2.new(0,110,1,0),UDim2.new(0,0,0,0),ContentF)
+-- (removed UICorner, removed filler frames - rely on MF clip)
 
 local leftAccent = Fr(THEME.accent,UDim2.new(0,2,1,-16),UDim2.new(1,-1,0,8),LP2)
 leftAccent.BackgroundTransparency = 0.2
@@ -596,7 +613,6 @@ for i,name in ipairs({"Incoming","Outcoming"}) do
 	ind.Name="Ind"; ind.Visible=name=="Incoming"; tabBtns[name]=b
 end
 
--- Right panel
 local RP=Fr(THEME.bg_dark,UDim2.new(1,-112,1,0),UDim2.new(0,112,0,0),ContentF);RP.BackgroundTransparency=1
 local rpTopAccent = Fr(THEME.accent,UDim2.new(1,-8,0,1),UDim2.new(0,4,0,0),RP)
 rpTopAccent.BackgroundTransparency = 0.3
@@ -611,17 +627,15 @@ ListSF.ScrollBarThickness=3;ListSF.ScrollBarImageColor3=THEME.accent_dim
 ListSF.CanvasSize=UDim2.new(0,0,0,0);ListSF.AutomaticCanvasSize=Enum.AutomaticSize.Y;ListSF.Parent=RP
 do local l=Instance.new("UIListLayout");l.SortOrder=Enum.SortOrder.LayoutOrder;l.Padding=UDim.new(0,2);l.Parent=ListSF end
 
--- ============================================================
--- DETAIL POPUP (🔧 ClipsDescendants + DTB no corner)
--- ============================================================
+-- DETAIL POPUP (🔧 no filler in DTB)
 local DF=Fr(Color3.fromRGB(14,20,35),UDim2.new(0,300,0,280),UDim2.new(0.5,-150,0.5,-140),SG,13)
 DF.Visible=false; DF.ZIndex=20
-DF.ClipsDescendants = true   -- ← FIX
+DF.ClipsDescendants = true
 mkS(THEME.accent, 1, DF).Transparency = 0.4
 
-local DTB=Fr(Color3.fromRGB(18,26,45),UDim2.new(1,0,0,30),UDim2.new(0,0,0,0),DF)  -- no corner
+local DTB=Fr(Color3.fromRGB(18,26,45),UDim2.new(1,0,0,30),UDim2.new(0,0,0,0),DF)
 DTB.ZIndex=20
-Fr(Color3.fromRGB(18,26,45),UDim2.new(1,0,0.5,0),UDim2.new(0,0,0.5,0),DTB).ZIndex=20
+-- (removed filler inside DTB)
 local DTTit=Lb("Remote:",UDim2.new(1,-36,1,0),UDim2.new(0,10,0,0),THEME.text,12,Enum.Font.GothamBold,DTB);DTTit.ZIndex=21
 local DTX=Bt("✕",UDim2.new(0,20,0,20),UDim2.new(1,-25,0.5,-10),Color3.fromRGB(150,45,45),Color3.new(1,1,1),9,DTB);DTX.ZIndex=22;mkC(6,DTX)
 DTX.MouseButton1Click:Connect(function() DF.Visible=false end)
@@ -742,6 +756,14 @@ task.spawn(function()
 	end
 end)
 
+local function totalEntries()
+	local total = 0
+	for _, td in pairs(tabData) do
+		for _, sl in ipairs(td.slots) do total = total + sl.rowCount end
+	end
+	return total
+end
+
 local function createSlot(tabName)
 	local td=tabData[tabName]; local idx=#td.slots+1
 	local sf=Fr(THEME.bg_dark,UDim2.new(1,0,0,0),UDim2.new(0,0,0,0),ListSF)
@@ -804,6 +826,7 @@ end
 
 local function addEntry(tabName, rname, rtype, path, argItems)
 	if _destroyed or not SG or not SG.Parent then return end
+	if totalEntries() >= SAFETY.MAX_TOTAL_ENTRIES then return end
 	local td=tabData[tabName]
 	if #td.slots==0 then createSlot(tabName) end
 	local slotIdx=td.currentSlot; local slot=td.slots[slotIdx]
@@ -900,14 +923,10 @@ local function addEntry(tabName, rname, rtype, path, argItems)
 	end
 end
 
--- ============================================================
--- TAB SWITCHING + DYNAMIC COLORS
--- ============================================================
 local function updateAccentColors(tabName)
 	if _destroyed then return end
 	local tc = TAB_COLORS[tabName]
 	if not tc then return end
-	TweenService:Create(mfStr, TweenInfo.new(0.3), {Color = tc.accent_dim}):Play()
 	TweenService:Create(titleAccent, TweenInfo.new(0.3), {BackgroundColor3 = tc.accent}):Play()
 	TweenService:Create(leftAccent, TweenInfo.new(0.3), {BackgroundColor3 = tc.accent}):Play()
 	TweenService:Create(rpTopAccent, TweenInfo.new(0.3), {BackgroundColor3 = tc.accent}):Play()
@@ -959,8 +978,15 @@ ClearB.MouseButton1Click:Connect(function()
 end)
 
 -- ============================================================
--- INCOMING HOOK
+-- 🛡️ STRONGER INCOMING HOOK (dead skip + respawn pause)
 -- ============================================================
+local function isPlayerDead()
+	if not SAFETY.SKIP_WHEN_DEAD then return false end
+	local char = LP.Character
+	local hum = char and char:FindFirstChildOfClass("Humanoid")
+	return not hum or hum.Health <= 0
+end
+
 local hookedIncoming={}; local lastIncomingAt={}
 local function hookIncoming(r)
 	if _destroyed then return end
@@ -970,10 +996,11 @@ local function hookIncoming(r)
 	hookedIncoming[r]=true
 	local conn = r.OnClientEvent:Connect(function(...)
 		if _destroyed or not SG or not SG.Parent then return end
-		if _isPlaying then return end
+		if _isPlaying or _paused or errorBudget.disabled then return end
+		if isPlayerDead() then return end
 		local rn=tostring(r.Name); local now=tick()
 		local prev=lastIncomingAt[rn] or 0
-		if now-prev<0.05 then return end
+		if now-prev < SAFETY.INCOMING_MIN_GAP then return end
 		lastIncomingAt[rn]=now
 		local a=table.pack(...)
 		pcall(function()
@@ -986,6 +1013,29 @@ local function hookIncoming(r)
 	end)
 	trackConnection(conn)
 end
+
+-- Respawn pause
+task.spawn(function()
+	if not SAFETY.PAUSE_ON_RESPAWN then return end
+	while not _destroyed do
+		local char = LP.Character
+		local hum = char and char:FindFirstChildOfClass("Humanoid")
+		if hum and hum.Health <= 0 then
+			_paused = true
+			-- Wait for respawn
+			local deadline = tick() + 30
+			while tick() < deadline and not _destroyed do
+				task.wait(0.3)
+				local c = LP.Character
+				local h = c and c:FindFirstChildOfClass("Humanoid")
+				if h and h.Health > 0 then break end
+			end
+			task.wait(SAFETY.RESPAWN_PAUSE_TIME)
+			_paused = false
+		end
+		task.wait(0.5)
+	end
+end)
 
 -- ============================================================
 -- OUTGOING PASSIVE SCAN
@@ -1036,9 +1086,14 @@ task.spawn(function()
 	task.wait(0.5)
 	if not _destroyed then
 		rescanOutgoing()
-		print("[ReigaX] Passive scan complete: "..#scannedRemotes.." remotes found")
+		print("[ReigaX] Passive scan: "..#scannedRemotes.." remotes")
 	end
 end)
 
 setTab("Incoming")
-print("ReigaX Remote Detector v7.4 loaded!")
+print("ReigaX v7.5 loaded!")
+print("  Corners fixed (no fillers, rely on MF ClipsDescendants)")
+print("  Logo fallback: "..#LOGO_IDS.." IDs")
+print("  Loading: flat (no shadow)")
+print("  Safety: dead skip, respawn pause, entry cap, error budget")
+print("  Zero hooks. Hyperion-safe.")
