@@ -211,12 +211,11 @@ local function tw(obj, t, props, style, dir)
 	return tween
 end
 local function Cg(bg,sz,pos,par,cr)
-	local f=Instance.new("CanvasGroup");f.BackgroundColor3=bg;f.Size=sz;f.Position=pos
+	local f=Instance.new("Frame");f.BackgroundColor3=bg;f.Size=sz;f.Position=pos
 	f.BorderSizePixel=0;f.Parent=par;if cr and cr>0 then mkC(cr,f) end;return f
 end
 local function animIn(card, delay)
 	-- Tanpa fade: kartu langsung tampil penuh (fade sebelumnya bikin kartu terlihat gelap/redup)
-	card.GroupTransparency = 0
 end
 local function getViewport()
 	local cam = Workspace.CurrentCamera
@@ -1099,13 +1098,17 @@ end)
 local executePage
 do
 	-- ═══════════════════════════════════════════════════════════════════════
-	-- PAGE: EXECUTE (code editor + output console)
+	-- PAGE: EXECUTE (multi-script editor + output console)
 	-- ═══════════════════════════════════════════════════════════════════════
 	executePage = Fr(T.bg_main, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), PAGE_AREA)
 	executePage.BackgroundTransparency = 1
 	executePage.Visible = false
 
-	local EX = { KEY = "exec_saved", thread = nil, history = {}, lastCursor = 1, logLines = {} }
+	local MAX_PAGES = 10
+	local EX = {
+		KEY = "exec_saved", threads = {}, history = {}, lastCursor = 1, logLines = {},
+		pages = {{name = "Script 1", code = ""}}, cur = 1, counter = 1,
+	}
 
 	local SYN = {
 		kw="FF6AC1", builtin="70E0FF", str="A8FF8C", num="FFB86B",
@@ -1167,7 +1170,7 @@ do
 		return table.concat(out)
 	end
 
-	-- Toolbar helpers
+	-- Helper toolbar
 	local function makeRow(y, h)
 		local sc = Instance.new("ScrollingFrame")
 		sc.Position = UDim2.new(0,10,0,y); sc.Size = UDim2.new(1,-20,0,h)
@@ -1188,10 +1191,10 @@ do
 	end
 
 	local toolbar = makeRow(6, 30)
-	
+	local pageBar = makeRow(40, 26)
 
 	-- Editor
-	local ED_TOP = 44
+	local ED_TOP = 72
 	local editorFrame = Fr(T.bg_input, UDim2.new(1,-20,0.5,-ED_TOP), UDim2.new(0,10,0,ED_TOP), executePage, 8)
 	mkS(T.border, 1, editorFrame).Transparency = 0
 
@@ -1208,7 +1211,6 @@ do
 	hl.RichText = true; hl.TextYAlignment = Enum.TextYAlignment.Top
 	hl.TextWrapped = false; hl.TextTruncate = Enum.TextTruncate.None
 
-	-- TextBox transparan di atas label highlight (yang nerima input)
 	local box = Instance.new("TextBox")
 	box.Size = UDim2.new(1,-40,0,20); box.Position = UDim2.new(0,36,0,6)
 	box.BackgroundTransparency = 1; box.BorderSizePixel = 0
@@ -1264,9 +1266,12 @@ do
 		if #EX.logLines > 200 then table.remove(EX.logLines, 1) end
 		conText.Text = table.concat(EX.logLines, "\n")
 	end
-	conClr.MouseButton1Click:Connect(function() EX.logLines = {}; conText.Text = ""; showToast("Execute", "Output dibersihkan", "success") end)
+	conClr.MouseButton1Click:Connect(function()
+		EX.logLines = {}; conText.Text = ""
+		showToast("Execute", "Output dibersihkan", "success")
+	end)
 
-	-- Helper edit
+	-- History & insert
 	local function pushHistory()
 		table.insert(EX.history, box.Text)
 		if #EX.history > 60 then table.remove(EX.history, 1) end
@@ -1278,23 +1283,80 @@ do
 		EX.lastCursor = pos + #s
 	end
 
-	-- Run / Stop
-	local function runCode()
-		local src = box.Text
-		if src:match("^%s*$") then showToast("Execute", "Editor masih kosong", "warn"); return end
-		if not loadstring then showToast("Execute", "Executor tidak support loadstring", "error"); return end
-		local fn, err = loadstring(src)
-		if not fn then logOut("✗ Syntax error: "..tostring(err), SYN.err); showToast("Execute", "Syntax error", "error"); return end
+	-- ── Multi-page management ─────────────────────────────────────────────
+	local function saveCur()
+		EX.pages[EX.cur].code = box.Text
+	end
 
-		if EX.thread then pcall(task.cancel, EX.thread) end
-		logOut("▶ Running...", SYN.info); showToast("Execute", "Menjalankan script...", "info")
+	local pageBtns = {}
+	local rebuildPageBar
 
-		-- Env sementara: print masuk ke console hub, sisanya lewat getgenv/_G
+	local function switchPage(i)
+		if i == EX.cur or not EX.pages[i] then return end
+		saveCur()
+		EX.cur = i
+		EX.history = {}
+		box.Text = EX.pages[i].code
+		rebuildPageBar()
+	end
+
+	local function addPage()
+		if #EX.pages >= MAX_PAGES then
+			showToast("Execute", "Maksimal "..MAX_PAGES.." script", "warn")
+			return
+		end
+		saveCur()
+		EX.counter = EX.counter + 1
+		table.insert(EX.pages, {name = "Script "..EX.counter, code = ""})
+		EX.cur = #EX.pages
+		EX.history = {}
+		box.Text = ""
+		rebuildPageBar()
+		showToast("Execute", "Script baru ditambahkan ("..#EX.pages.."/"..MAX_PAGES..")", "success")
+	end
+
+	local function deletePage()
+		if #EX.pages <= 1 then
+			EX.pages[1].code = ""
+			box.Text = ""
+			showToast("Execute", "Script dikosongkan", "success")
+			return
+		end
+		table.remove(EX.pages, EX.cur)
+		if EX.cur > #EX.pages then EX.cur = #EX.pages end
+		EX.history = {}
+		box.Text = EX.pages[EX.cur].code
+		rebuildPageBar()
+		showToast("Execute", "Script dihapus", "success")
+	end
+
+	rebuildPageBar = function()
+		for _, b in ipairs(pageBtns) do pcall(function() b:Destroy() end) end
+		pageBtns = {}
+		local ord = 0
+		for i, p in ipairs(EX.pages) do
+			ord = ord + 1
+			local on = i == EX.cur
+			table.insert(pageBtns, rowBtn(pageBar, ord, "📄 "..p.name, 84,
+				on and T.accent or T.bg_card2, on and T.bg_dark or T.text_sec,
+				function() switchPage(i) end))
+		end
+		ord = ord + 1
+		table.insert(pageBtns, rowBtn(pageBar, ord, "+ New", 56, T.green, Color3.new(1,1,1), addPage))
+	end
+
+	-- ── Run / Stop ────────────────────────────────────────────────────────
+	local function compile(code, label)
+		local fn, err = loadstring(code)
+		if not fn then
+			logOut("✗ ["..label.."] Syntax error: "..tostring(err), SYN.err)
+			return nil
+		end
 		local env = setmetatable({
 			print = function(...)
 				local t = {}
 				for i = 1, select("#", ...) do t[i] = tostring((select(i, ...))) end
-				logOut(table.concat(t, " "), SYN.plain)
+				logOut("["..label.."] "..table.concat(t, " "), SYN.plain)
 			end,
 		}, { __index = function(_, k)
 			local v = genv()[k]
@@ -1302,26 +1364,70 @@ do
 			return v
 		end })
 		if setfenv then pcall(setfenv, fn, env) end
+		return fn
+	end
 
-		EX.thread = task.spawn(function()
+	local function spawnScript(code, label)
+		local fn = compile(code, label)
+		if not fn then
+			showToast("Execute", label..": syntax error", "error")
+			return
+		end
+		logOut("▶ ["..label.."] running...", SYN.info)
+		showToast("Execute", "Menjalankan "..label.."...", "info")
+		local th
+		th = task.spawn(function()
 			local ok, e = pcall(fn)
-			if ok then logOut("✓ Selesai", SYN.ok); showToast("Execute", "Script selesai dijalankan", "success")
-			else logOut("✗ Runtime error: "..tostring(e), SYN.err); showToast("Execute", "Runtime error", "error") end
-			EX.thread = nil
+			if th then EX.threads[th] = nil end
+			if ok then
+				logOut("✓ ["..label.."] selesai", SYN.ok)
+				showToast("Execute", label.." selesai dijalankan", "success")
+			else
+				logOut("✗ ["..label.."] runtime error: "..tostring(e), SYN.err)
+				showToast("Execute", label..": runtime error", "error")
+			end
 		end)
+		if th then EX.threads[th] = true end
+	end
+
+	local function runCode()
+		saveCur()
+		local p = EX.pages[EX.cur]
+		if p.code:match("^%s*$") then
+			showToast("Execute", "Editor masih kosong", "warn"); return
+		end
+		spawnScript(p.code, p.name)
+	end
+
+	local function runAll()
+		saveCur()
+		local count = 0
+		for _, p in ipairs(EX.pages) do
+			if not p.code:match("^%s*$") then
+				count = count + 1
+				spawnScript(p.code, p.name)
+			end
+		end
+		if count == 0 then showToast("Execute", "Semua script kosong", "warn")
+		else showToast("Execute", "Menjalankan "..count.." script", "info") end
 	end
 
 	local function stopCode()
-		if EX.thread then
-			pcall(task.cancel, EX.thread)
-			EX.thread = nil
-			logOut("■ Dihentikan", SYN.err); showToast("Execute", "Script dihentikan", "warn")
+		local n = 0
+		for th in pairs(EX.threads) do
+			pcall(task.cancel, th)
+			n = n + 1
+		end
+		EX.threads = {}
+		if n > 0 then
+			logOut("■ Dihentikan ("..n.." thread)", SYN.err)
+			showToast("Execute", "Script dihentikan", "warn")
 		else
 			showToast("Execute", "Tidak ada script berjalan", "info")
 		end
 	end
 
-	-- Save / Load snippet
+	-- ── Save / Load snippet ───────────────────────────────────────────────
 	local function savedList() return State.get(EX.KEY, {}) end
 	local openLoad
 	openLoad = function()
@@ -1357,43 +1463,64 @@ do
 				local cur = savedList()
 				table.remove(cur, idx)
 				State.set(EX.KEY, cur)
+				showToast("Execute", "Snippet dihapus", "info")
 				closeModal()
 				openLoad()
 			end)
 		end
 	end
 
-	-- Tombol toolbar
-	local ord = 0
-	local function nxt() ord = ord + 1; return ord end
-	rowBtn(toolbar, nxt(), "▶ Execute", 92, T.green, Color3.new(1,1,1), runCode)
-	rowBtn(toolbar, nxt(), "■ Stop", 60, T.red, Color3.new(1,1,1), stopCode)
-	rowBtn(toolbar, nxt(), "🧹 Clear", 64, T.orange, Color3.new(1,1,1), function()
-		pushHistory(); box.Text = ""; showToast("Execute", "Editor dibersihkan", "success")
+	-- ── Toolbar ───────────────────────────────────────────────────────────
+	local o1 = 0
+	local function n1() o1 = o1 + 1; return o1 end
+	rowBtn(toolbar, n1(), "▶ Execute", 92, T.green, Color3.new(1,1,1), runCode)
+	rowBtn(toolbar, n1(), "▶▶ Run All", 84, GREEN_DARK, Color3.new(1,1,1), runAll)
+	rowBtn(toolbar, n1(), "■ Stop", 60, T.red, Color3.new(1,1,1), stopCode)
+	rowBtn(toolbar, n1(), "🧹 Clear", 64, T.orange, Color3.new(1,1,1), function()
+		pushHistory(); box.Text = ""
+		showToast("Execute", "Editor dibersihkan", "success")
 	end)
-	rowBtn(toolbar, nxt(), "↶ Undo", 60, T.bg_card2, T.text, function()
+	rowBtn(toolbar, n1(), "↶ Undo", 60, T.bg_card2, T.text, function()
 		local prev = table.remove(EX.history)
-		if prev then box.Text = prev; showToast("Execute", "Undo berhasil", "success") else showToast("Execute", "Tidak ada history", "info") end
+		if prev then
+			box.Text = prev
+			showToast("Execute", "Undo berhasil", "success")
+		else
+			showToast("Execute", "Tidak ada history", "info")
+		end
 	end)
-	rowBtn(toolbar, nxt(), "📋 Copy", 60, T.accent_dim, Color3.new(1,1,1), function()
-		if setclipboard then setclipboard(box.Text); showToast("Execute", "Disalin ke clipboard", "success")
-		else showToast("Execute", "setclipboard tidak didukung", "error") end
+	rowBtn(toolbar, n1(), "📋 Copy", 60, T.accent_dim, Color3.new(1,1,1), function()
+		if setclipboard then
+			setclipboard(box.Text)
+			showToast("Execute", "Disalin ke clipboard", "success")
+		else
+			showToast("Execute", "setclipboard tidak didukung", "error")
+		end
 	end)
-	rowBtn(toolbar, nxt(), "📥 Paste", 60, T.accent_dim, Color3.new(1,1,1), function()
+	rowBtn(toolbar, n1(), "📥 Paste", 60, T.accent_dim, Color3.new(1,1,1), function()
 		local c = getclipboard and getclipboard()
-		if type(c) == "string" then insertText(c) else showToast("Execute", "Clipboard kosong / tidak didukung", "error") end
+		if type(c) == "string" then
+			insertText(c)
+			showToast("Execute", "Ditempel dari clipboard", "success")
+		else
+			showToast("Execute", "Clipboard kosong / tidak didukung", "error")
+		end
 	end)
-	rowBtn(toolbar, nxt(), "💾 Save", 60, GREEN_DARK, Color3.new(1,1,1), function()
+	rowBtn(toolbar, n1(), "💾 Save", 60, GREEN_DARK, Color3.new(1,1,1), function()
 		local list = savedList()
 		table.insert(list, { name = "Snippet "..(#list+1), code = box.Text })
 		State.set(EX.KEY, list)
 		showToast("Execute", "Tersimpan: Snippet "..#list, "success")
 	end)
-	rowBtn(toolbar, nxt(), "📂 Load", 60, T.purple, Color3.new(1,1,1), openLoad)
-	rowBtn(toolbar, nxt(), "⤒ Top", 52, T.bg_card2, T.text_sec, function()
+	rowBtn(toolbar, n1(), "📂 Load", 60, T.purple, Color3.new(1,1,1), openLoad)
+	rowBtn(toolbar, n1(), "🗑 Hapus Page", 96, T.red, Color3.new(1,1,1), deletePage)
+	rowBtn(toolbar, n1(), "⤒ Top", 52, T.bg_card2, T.text_sec, function()
 		edScroll.CanvasPosition = Vector2.new(0,0)
 	end)
 
+	-- Init
+	box.Text = EX.pages[1].code
+	rebuildPageBar()
 	refreshEditor()
 end
 
@@ -1483,7 +1610,7 @@ local function createToolCard(tool, order)
 	animIn(card, math.min((order-1)*0.05, 0.4))
 	card.LayoutOrder=order
 	card.ClipsDescendants=true
-	card.BackgroundTransparency=0.05
+	card.BackgroundTransparency=0
 	mkS(accentColor, 1, card).Transparency=0.55
 	gradient(card, {T.bg_card, T.bg_card2}, 135)
 	Fr(accentColor, UDim2.new(0,2,1,-10), UDim2.new(0,2,0,5), card, 1)
