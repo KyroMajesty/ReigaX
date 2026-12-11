@@ -215,10 +215,8 @@ local function Cg(bg,sz,pos,par,cr)
 	f.BorderSizePixel=0;f.Parent=par;if cr and cr>0 then mkC(cr,f) end;return f
 end
 local function animIn(card, delay)
-	card.GroupTransparency = 1
-	task.delay(delay or 0, function()
-		if card.Parent then tw(card, 0.4, {GroupTransparency=0}, Enum.EasingStyle.Quint) end
-	end)
+	-- Tanpa fade: kartu langsung tampil penuh (fade sebelumnya bikin kartu terlihat gelap/redup)
+	card.GroupTransparency = 0
 end
 local function getViewport()
 	local cam = Workspace.CurrentCamera
