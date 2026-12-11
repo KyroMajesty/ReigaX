@@ -1,6 +1,6 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- ReigaX Universal Hub v3.1
--- Premium UI • Live Stats Bar • URL-Only Tool Cards
+-- ReigaX Universal Hub v3.2
+-- Responsive UI (auto-fit screen) • Premium design • Live stats • URL-only
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local Players = game:GetService("Players")
@@ -10,12 +10,9 @@ local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
 local LP = Players.LocalPlayer
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SECTION 1: CONFIG & THEME
--- ═══════════════════════════════════════════════════════════════════════════
-
+-- ═══ CONFIG ═══
 local CONFIG = {
-	VERSION = "3.1",
+	VERSION = "3.2",
 	LOGO_IDS = {
 		"rbxassetid://136186573666",
 		"rbxassetid://91664293814404",
@@ -25,10 +22,6 @@ local CONFIG = {
 	TOOLS_KEY = "_ReigaXHub_v3_tools",
 	ERROR_BUDGET = 6,
 	ERROR_WINDOW = 3.0,
-	MAX_TOTAL_ENTRIES = 3000,
-	MAX_MEMORY_INSTANCES = 5000,
-	MAX_CONNECTIONS = 500,
-	HTTP_TIMEOUT = 15,
 	LOGO_TIMEOUT = 0.8,
 	TOAST_DURATION = 2.8,
 	STATS_REFRESH = 1.0,
@@ -40,7 +33,7 @@ local T = {
 	bg_panel = Color3.fromRGB(16,22,36),
 	bg_card = Color3.fromRGB(20,28,45),
 	bg_card2 = Color3.fromRGB(26,36,55),
-	bg_hover = Color3.fromRGB(32,44,66),
+	bg_hover = Color3.fromRGB(34,46,68),
 	bg_input = Color3.fromRGB(18,26,42),
 	accent = Color3.fromRGB(0,205,255),
 	accent_dim = Color3.fromRGB(0,120,180),
@@ -58,10 +51,7 @@ local T = {
 	code = Color3.fromRGB(150,225,180),
 }
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SECTION 2: ANTI-DETECTION CORE (compact)
--- ═══════════════════════════════════════════════════════════════════════════
-
+-- ═══ ANTI-DETECTION CORE ═══
 local Logger = {buffer={}, max=300}
 function Logger.log(level, tag, msg)
 	local entry = {t=tick(), level=level, tag=tag, msg=tostring(msg)}
@@ -81,7 +71,6 @@ function Logger.export()
 	end
 	return table.concat(lines, "\n")
 end
-function Logger.clear() Logger.buffer = {} end
 
 local Exec = {name="unknown", features={}}
 function Exec.detect()
@@ -121,7 +110,6 @@ function Exec.count()
 	for _, v in pairs(Exec.features) do if v then c = c + 1 end end
 	return c
 end
-function Exec.has(f) return Exec.features[f] == true end
 
 local Isolate = {budgets={}}
 function Isolate.track(tag)
@@ -138,36 +126,20 @@ function Isolate.track(tag)
 	end
 	return false
 end
-function Isolate.safe(fn, tag, ...)
-	local b = Isolate.budgets[tag]
-	if b and b.disabled then return nil end
-	local ok, a = pcall(fn, ...)
-	if not ok then Isolate.track(tag); return nil end
-	return a
-end
-
-local MemGuard = {counts={instances=0, connections=0, entries=0}}
-function MemGuard.add(c, n) MemGuard.counts[c] = (MemGuard.counts[c] or 0) + (n or 1) end
-function MemGuard.remove(c, n) MemGuard.counts[c] = math.max(0, (MemGuard.counts[c] or 0) - (n or 1)) end
 
 local ConnPool = {conns={}, by_tag={}}
 function ConnPool.track(conn, tag)
 	if not conn then return conn end
 	tag = tag or "default"
-	table.insert(ConnPool.conns, {conn=conn, tag=tag})
+	table.insert(ConnPool.conns, conn)
 	if not ConnPool.by_tag[tag] then ConnPool.by_tag[tag] = {} end
 	table.insert(ConnPool.by_tag[tag], conn)
-	MemGuard.add("connections", 1)
 	return conn
 end
-function ConnPool.disconnect_tag(tag)
-	local list = ConnPool.by_tag[tag]
-	if not list then return end
-	for _, c in ipairs(list) do pcall(function() c:Disconnect() end) end
-	ConnPool.by_tag[tag] = {}
-end
 function ConnPool.disconnect_all()
-	for tag in pairs(ConnPool.by_tag) do ConnPool.disconnect_tag(tag) end
+	for tag, list in pairs(ConnPool.by_tag) do
+		for _, c in ipairs(list) do pcall(function() c:Disconnect() end) end
+	end
 end
 
 local State = {data={}, loaded=false}
@@ -229,34 +201,21 @@ function Fallback.logo(img, ids, fallbackLbl)
 end
 
 -- Session cleanup
-local function cleanupOld()
-	local g = (getgenv and getgenv()) or _G
-	local places = {}
-	pcall(function() if LP.PlayerGui then table.insert(places, LP.PlayerGui) end end)
-	pcall(function() if gethui then table.insert(places, gethui()) end end)
-	pcall(function() table.insert(places, game:GetService("CoreGui")) end)
-	for _, place in ipairs(places) do
+for _, place in ipairs({LP.PlayerGui, (gethui and gethui()) or nil, game:GetService("CoreGui")}) do
+	if place then
 		for _, n in ipairs({"ReigaXHub","ReigaXHubLoading","ReigaXHubToast"}) do
 			local f = place:FindFirstChild(n)
 			while f do pcall(function() f:Destroy() end); f = place:FindFirstChild(n) end
 		end
 	end
 end
-cleanupOld()
 
--- Boot anti-detection
 Exec.detect()
 State.load()
-Logger.info("BOOT", "Executor: "..Exec.name.." ("..Exec.count().." features)")
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SECTION 3: UI HELPERS
--- ═══════════════════════════════════════════════════════════════════════════
-
+-- ═══ UI HELPERS ═══
 local function mkC(r,p) local c=Instance.new("UICorner");c.CornerRadius=UDim.new(0,r);c.Parent=p;return c end
 local function mkS(cl,th,p) local s=Instance.new("UIStroke");s.Color=cl;s.Thickness=th;s.Parent=p;return s end
-local function mkPad(t,r,b,l,p) local u=Instance.new("UIPadding");u.PaddingTop=UDim.new(0,t);u.PaddingRight=UDim.new(0,r);u.PaddingBottom=UDim.new(0,b);u.PaddingLeft=UDim.new(0,l);u.Parent=p end
-
 local function Fr(bg,sz,pos,par,cr)
 	local f=Instance.new("Frame");f.BackgroundColor3=bg;f.Size=sz;f.Position=pos
 	f.BorderSizePixel=0;f.Parent=par;if cr and cr>0 then mkC(cr,f) end;return f
@@ -273,8 +232,6 @@ local function Bt(txt,sz,pos,bg,tc,fs,par)
 	b.BackgroundColor3=bg;b.TextColor3=tc;b.TextSize=fs
 	b.Font=Enum.Font.GothamBold;b.BorderSizePixel=0;b.AutoButtonColor=false;b.Parent=par;return b
 end
-
--- Gradient
 local function gradient(parent, colors, rotation)
 	local g = Instance.new("UIGradient")
 	local kps = {}
@@ -287,24 +244,9 @@ local function gradient(parent, colors, rotation)
 	return g
 end
 
--- Fake shadow (offset dark frame behind)
-local function shadow(parent, color, radius, alpha)
-	local s = Instance.new("Frame")
-	s.BackgroundColor3 = color or Color3.new(0,0,0)
-	s.BackgroundTransparency = alpha or 0.6
-	s.BorderSizePixel = 0
-	s.Size = UDim2.new(1, 6, 1, 6)
-	s.Position = UDim2.new(0, -3, 0, 3)
-	s.ZIndex = math.max(1, (parent.ZIndex or 1) - 1)
-	s.Parent = parent
-	mkC(radius or 18, s)
-	return s
-end
-
 -- Live stats
 local startTick = tick()
 local fps = {frames=0, last=tick(), value=60}
-
 RunService.RenderStepped:Connect(function()
 	fps.frames = fps.frames + 1
 	local now = tick()
@@ -313,36 +255,37 @@ RunService.RenderStepped:Connect(function()
 		fps.frames = 0; fps.last = now
 	end
 end)
-
 local function getPing()
-	local ok, v = pcall(function()
-		return Stats.Network.ServerStatsItem["Data Ping"]:GetValue()
-	end)
+	local ok, v = pcall(function() return Stats.Network.ServerStatsItem["Data Ping"]:GetValue() end)
 	return ok and math.floor(v) or 0
 end
-
 local function getMemory()
-	local ok, v = pcall(function()
-		return Stats:GetTotalMemoryUsageMb()
-	end)
+	local ok, v = pcall(function() return Stats:GetTotalMemoryUsageMb() end)
 	return ok and math.floor(v) or 0
 end
-
 local function fmtUptime(sec)
 	sec = math.floor(sec)
 	local m = math.floor(sec / 60)
 	local s = sec % 60
-	if m > 60 then
-		local h = math.floor(m / 60)
-		return h.."h "..(m%60).."m"
-	end
+	if m > 60 then return math.floor(m/60).."h "..(m%60).."m" end
 	return m.."m "..s.."s"
 end
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SECTION 4: LOADING SCREEN
--- ═══════════════════════════════════════════════════════════════════════════
+-- ═══ RESPONSIVE SETUP ═══
+local vp = UIS.CameraViewportSize or Vector2.new(1280, 720)
+local DESIGN_W, DESIGN_H = 500, 460
 
+local function calcScale()
+	local v = UIS.CameraViewportSize or Vector2.new(1280, 720)
+	local sx = (v.X * 0.92) / DESIGN_W
+	local sy = (v.Y * 0.86) / DESIGN_H
+	local s = math.min(sx, sy, 1.4)
+	return math.max(s, 0.55)
+end
+
+local fitScale = calcScale()
+
+-- ═══ LOADING SCREEN ═══
 local function showLoading()
 	local lsg = Instance.new("ScreenGui")
 	lsg.Name="ReigaXHubLoading";lsg.ResetOnSpawn=false;lsg.DisplayOrder=999
@@ -352,76 +295,75 @@ local function showLoading()
 	local bg = Fr(Color3.fromRGB(4,7,12), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), lsg)
 	gradient(bg, {Color3.fromRGB(4,7,12), Color3.fromRGB(10,15,25), Color3.fromRGB(4,7,12)})
 
-	local card = Fr(T.bg_main, UDim2.new(0,420,0,380), UDim2.new(0.5,-210,0.5,-190), lsg, 24)
+	-- Responsive card size
+	local cvp = UIS.CameraViewportSize or Vector2.new(1280, 720)
+	local cw = math.min(360, cvp.X * 0.86)
+	local ch = math.min(340, cvp.Y * 0.82)
+
+	local card = Fr(T.bg_main, UDim2.new(0,cw,0,ch), UDim2.new(0.5,-cw/2,0.5,-ch/2), lsg, 20)
 	card.ClipsDescendants=true
 	mkS(T.accent, 1.5, card).Transparency=0.4
 	gradient(card, {Color3.fromRGB(16,22,36), Color3.fromRGB(10,15,25), Color3.fromRGB(16,22,36)}, 45)
 
-	-- Top glow
-	local glow = Fr(T.accent, UDim2.new(1,-80,0,3), UDim2.new(0,40,0,0), card, 2)
-	glow.BackgroundTransparency=0.5
+	Fr(T.accent, UDim2.new(1,-60,0,3), UDim2.new(0,30,0,0), card, 2).BackgroundTransparency=0.5
 
 	-- Logo
-	local lb = Fr(T.bg_card, UDim2.new(0,110,0,110), UDim2.new(0.5,-55,0,32), card, 22)
+	local lbSz = 90
+	local lb = Fr(T.bg_card, UDim2.new(0,lbSz,0,lbSz), UDim2.new(0.5,-lbSz/2,0,28), card, 20)
 	lb.ClipsDescendants=true
 	mkS(T.accent, 1.5, lb).Transparency=0.3
 	gradient(lb, {T.bg_card, T.bg_card2})
 
 	local im = Instance.new("ImageLabel")
-	im.Size=UDim2.new(1,-12,1,-12); im.Position=UDim2.new(0,6,0,6)
+	im.Size=UDim2.new(1,-10,1,-10); im.Position=UDim2.new(0,5,0,5)
 	im.BackgroundTransparency=1; im.ScaleType=Enum.ScaleType.Fit; im.Parent=lb
-	local fbl = Lb("RX", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 40, Enum.Font.GothamBold, lb, Enum.TextXAlignment.Center)
+	local fbl = Lb("RX", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 32, Enum.Font.GothamBold, lb, Enum.TextXAlignment.Center)
 	fbl.TextScaled=true; fbl.Visible=false
 	Fallback.logo(im, CONFIG.LOGO_IDS, fbl)
 
-	-- Pulse ring
-	local ring = Fr(T.accent, UDim2.new(0,110,0,110), UDim2.new(0.5,-55,0,32), card, 22)
+	local ring = Fr(T.accent, UDim2.new(0,lbSz,0,lbSz), UDim2.new(0.5,-lbSz/2,0,28), card, 20)
 	ring.BackgroundTransparency=1
 	local rs = mkS(T.accent, 2, ring); rs.Transparency=0.5
 	task.spawn(function()
 		while ring.Parent do
 			pcall(function()
-				TweenService:Create(rs, TweenInfo.new(1.3, Enum.EasingStyle.Sine), {Transparency=0}):Play()
-				task.wait(1.3)
-				TweenService:Create(rs, TweenInfo.new(1.3, Enum.EasingStyle.Sine), {Transparency=0.8}):Play()
-				task.wait(1.3)
+				TweenService:Create(rs, TweenInfo.new(1.2, Enum.EasingStyle.Sine), {Transparency=0}):Play()
+				task.wait(1.2)
+				TweenService:Create(rs, TweenInfo.new(1.2, Enum.EasingStyle.Sine), {Transparency=0.8}):Play()
+				task.wait(1.2)
 			end)
 		end
 	end)
 
-	Lb("ReigaX", UDim2.new(1,0,0,38), UDim2.new(0,0,0,154), T.accent, 28, Enum.Font.GothamBold, card, Enum.TextXAlignment.Center)
-	Lb("Universal Hub  •  v"..CONFIG.VERSION, UDim2.new(1,0,0,18), UDim2.new(0,0,0,196), T.text_sec, 11, Enum.Font.GothamMedium, card, Enum.TextXAlignment.Center)
+	Lb("ReigaX", UDim2.new(1,0,0,32), UDim2.new(0,0,0,130), T.accent, 24, Enum.Font.GothamBold, card, Enum.TextXAlignment.Center)
+	Lb("v"..CONFIG.VERSION.." • Universal", UDim2.new(1,0,0,16), UDim2.new(0,0,0,166), T.text_sec, 10, Enum.Font.GothamMedium, card, Enum.TextXAlignment.Center)
 
-	local msgLbl = Lb("Booting...", UDim2.new(1,-40,0,22), UDim2.new(0,20,0,224), T.accent, 12, Enum.Font.GothamMedium, card, Enum.TextXAlignment.Center)
+	local msgLbl = Lb("Booting...", UDim2.new(1,-40,0,20), UDim2.new(0,20,0,192), T.accent, 11, Enum.Font.GothamMedium, card, Enum.TextXAlignment.Center)
 
-	-- Bar
-	local barBg = Fr(Color3.fromRGB(14,20,34), UDim2.new(1,-80,0,8), UDim2.new(0,40,0,258), card, 4)
+	local barBg = Fr(Color3.fromRGB(14,20,34), UDim2.new(1,-60,0,6), UDim2.new(0,30,0,222), card, 3)
 	mkS(T.accent_dim, 1, barBg).Transparency=0.4
-	local bar = Fr(T.accent, UDim2.new(0,0,1,0), UDim2.new(0,0,0,0), barBg, 4)
+	local bar = Fr(T.accent, UDim2.new(0,0,1,0), UDim2.new(0,0,0,0), barBg, 3)
 	gradient(bar, {T.accent, T.accent_glow})
-	local barGlow = mkS(T.accent, 1.5, bar); barGlow.Transparency=0.5
 
-	local pct = Lb("0%", UDim2.new(0,44,0,16), UDim2.new(1,-64,0,258), T.accent, 11, Enum.Font.GothamBold, card, Enum.TextXAlignment.Right)
+	local pct = Lb("0%", UDim2.new(0,40,0,14), UDim2.new(1,-50,0,222), T.accent, 10, Enum.Font.GothamBold, card, Enum.TextXAlignment.Right)
 
-	Fr(T.border, UDim2.new(1,-80,0,1), UDim2.new(0,40,1,-48), card).BackgroundTransparency=0.5
-	Lb("ReigaXCommunity", UDim2.new(1,0,0,16), UDim2.new(0,0,1,-38), T.text_muted, 9, Enum.Font.Gotham, card, Enum.TextXAlignment.Center)
+	Lb("ReigaXCommunity", UDim2.new(1,0,0,14), UDim2.new(0,0,1,-30), T.text_muted, 9, Enum.Font.Gotham, card, Enum.TextXAlignment.Center)
 
 	local steps = {
-		{text="Detecting executor...", pct=0.12},
-		{text="Loading safety framework...", pct=0.28},
-		{text="Scanning URL tools...", pct=0.48},
-		{text="Preparing live stats...", pct=0.68},
-		{text="Building interface...", pct=0.88},
+		{text="Detecting executor...", pct=0.14},
+		{text="Loading safety...", pct=0.32},
+		{text="Scanning tools...", pct=0.52},
+		{text="Preparing stats...", pct=0.72},
+		{text="Building UI...", pct=0.90},
 		{text="Ready!", pct=1.0},
 	}
 	for _, s in ipairs(steps) do
 		msgLbl.Text = s.text
-		TweenService:Create(bar, TweenInfo.new(0.28, Enum.EasingStyle.Quad, Enum.EasingDirection.Out),
-			{Size=UDim2.new(s.pct, 0, 1, 0)}):Play()
+		TweenService:Create(bar, TweenInfo.new(0.28), {Size=UDim2.new(s.pct,0,1,0)}):Play()
 		pct.Text = math.floor(s.pct*100).."%"
-		task.wait(0.24)
+		task.wait(0.22)
 	end
-	task.wait(0.25)
+	task.wait(0.2)
 
 	for _, obj in ipairs(lsg:GetDescendants()) do
 		pcall(function()
@@ -431,84 +373,75 @@ local function showLoading()
 			if obj:IsA("UIStroke") then TweenService:Create(obj, TweenInfo.new(0.4), {Transparency=1}):Play() end
 		end)
 	end
-	task.wait(0.45)
+	task.wait(0.4)
 	pcall(function() lsg:Destroy() end)
 end
-
 pcall(showLoading)
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SECTION 5: TOAST
--- ═══════════════════════════════════════════════════════════════════════════
-
+-- ═══ TOAST ═══
 local TOAST_SG = Instance.new("ScreenGui")
 TOAST_SG.Name="ReigaXHubToast";TOAST_SG.ResetOnSpawn=false;TOAST_SG.DisplayOrder=500
 TOAST_SG.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
 TOAST_SG.Parent=(gethui and gethui()) or LP.PlayerGui
 
 local toastList = {}
-
 local function showToast(title, message, kind)
 	kind = kind or "info"
 	local colors = {info=T.accent, success=T.green, warn=T.orange, error=T.red}
 	local color = colors[kind] or T.accent
 
+	local tvp = UIS.CameraViewportSize or Vector2.new(1280,720)
+	local tw = math.min(300, tvp.X * 0.8)
+	local th = 68
+
 	local idx = #toastList + 1
-	local toast = Fr(T.bg_panel, UDim2.new(0,340,0,0), UDim2.new(1,-360,1,-20-idx*76), TOAST_SG, 12)
+	local toast = Fr(T.bg_panel, UDim2.new(0,tw,0,0), UDim2.new(1,-tw-16,1,-16-idx*(th+6)), TOAST_SG, 10)
 	toast.ClipsDescendants=true
 	toast.BackgroundTransparency=0.05
 	mkS(color, 1.2, toast).Transparency=0.2
 	gradient(toast, {T.bg_panel, T.bg_dark}, 90)
 
-	Fr(color, UDim2.new(0,3,1,-20), UDim2.new(0,5,0,10), toast, 2)
+	Fr(color, UDim2.new(0,3,1,-16), UDim2.new(0,4,0,8), toast, 2)
 
 	local icon = kind=="success" and "✓" or kind=="error" and "✕" or kind=="warn" and "⚠" or "ℹ"
-	Lb(icon, UDim2.new(0,20,0,20), UDim2.new(0,12,0,12), color, 14, Enum.Font.GothamBold, toast)
-	Lb(title, UDim2.new(1,-44,0,20), UDim2.new(0,34,0,12), color, 11, Enum.Font.GothamBold, toast)
-	Lb(message, UDim2.new(1,-24,0,36), UDim2.new(0,12,0,32), T.text_sec, 10, Enum.Font.Gotham, toast, Enum.TextXAlignment.Left, true)
+	Lb(icon, UDim2.new(0,20,0,20), UDim2.new(0,10,0,10), color, 13, Enum.Font.GothamBold, toast)
+	Lb(title, UDim2.new(1,-36,0,18), UDim2.new(0,32,0,10), color, 10, Enum.Font.GothamBold, toast)
+	Lb(message, UDim2.new(1,-20,0,32), UDim2.new(0,10,0,28), T.text_sec, 9, Enum.Font.Gotham, toast, Enum.TextXAlignment.Left, true)
 
 	toastList[idx] = toast
-	TweenService:Create(toast, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size=UDim2.new(0,340,0,72)}):Play()
+	TweenService:Create(toast, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {Size=UDim2.new(0,tw,0,th)}):Play()
 
 	task.delay(CONFIG.TOAST_DURATION, function()
-		TweenService:Create(toast, TweenInfo.new(0.25), {Size=UDim2.new(0,340,0,0), BackgroundTransparency=1}):Play()
+		TweenService:Create(toast, TweenInfo.new(0.25), {Size=UDim2.new(0,tw,0,0), BackgroundTransparency=1}):Play()
 		task.wait(0.3)
 		pcall(function() toast:Destroy() end)
 		toastList[idx] = nil
 	end)
 end
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SECTION 6: URL LOADER
--- ═══════════════════════════════════════════════════════════════════════════
-
-local URL = {enabled=true, cache={}, max_size=500*1024}
-
+-- ═══ URL LOADER ═══
+local URL = {enabled=true, max_size=500*1024}
 function URL.fetch(url, no_cache)
-	if not URL.enabled then return nil, "URL loading disabled" end
+	if not URL.enabled then return nil, "URL disabled" end
 	if not no_cache then
 		local g = (getgenv and getgenv()) or _G
 		local c = g["_ReigaXHub_cache_"..url]
 		if type(c) == "string" and #c > 50 then return c, "cache" end
 	end
 	local body = Fallback.http(url)
-	if not body then return nil, "Fetch failed" end
-	if type(body) ~= "string" then return nil, "Invalid body" end
+	if not body or type(body) ~= "string" then return nil, "Fetch failed" end
 	if #body < 50 then return nil, "Body too small" end
 	if #body > URL.max_size then return nil, "Body too large" end
-
 	local head = body:sub(1,300):lower()
 	if head:find("<html") or head:find("<!doctype") or head:find("not found") then
 		return nil, "HTML response"
 	end
-
 	pcall(function()
 		local g = (getgenv and getgenv()) or _G
 		g["_ReigaXHub_cache_"..url] = body
 	end)
 	return body, "fetch"
 end
-
 function URL.execute(code, name)
 	if not code then return false, "No code" end
 	if not loadstring then return false, "loadstring unavailable" end
@@ -519,63 +452,43 @@ function URL.execute(code, name)
 	Logger.info("URL", "Executed: "..(name or "?"))
 	return true
 end
-
 function URL.load(url, name)
 	local body, src = URL.fetch(url)
-	if not body then
-		Logger.error("URL", "Failed: "..tostring(src))
-		return false, src
-	end
+	if not body then return false, src end
 	return URL.execute(body, name)
 end
-
 function URL.clear_cache()
 	local g = (getgenv and getgenv()) or _G
 	for k in pairs(g) do
-		if type(k) == "string" and k:sub(1,16) == "_ReigaXHub_cache_" then
-			g[k] = nil
-		end
+		if type(k) == "string" and k:sub(1,16) == "_ReigaXHub_cache_" then g[k] = nil end
 	end
-	Logger.info("URL", "Cache cleared")
 end
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SECTION 7: DEFAULT URL TOOLS
--- ═══════════════════════════════════════════════════════════════════════════
-
+-- ═══ DEFAULT TOOLS ═══
 local DEFAULT_TOOLS = {
 	{
-		id = "detector",
-		name = "Remote Detector",
-		desc = "Spy incoming/outgoing game remotes with live filter",
-		icon = "📡",
-		color = "accent",
+		id = "detector", name = "Remote Detector",
+		desc = "Spy game remotes",
+		icon = "📡", color = "accent",
 		url = "https://raw.githubusercontent.com/KyroMajesty/ReigaX/refs/heads/main/ReSpyRGX",
-		tags = {"remotes","spy","debug"},
 	},
 	{
-		id = "explorer",
-		name = "Instance Explorer",
-		desc = "Browse entire game hierarchy (DEX-style)",
-		icon = "🔍",
-		color = "purple",
+		id = "explorer", name = "Instance Explorer",
+		desc = "Browse game hierarchy",
+		icon = "🔍", color = "purple",
 		url = "https://raw.githubusercontent.com/KyroMajesty/ReigaX/refs/heads/main/ReSpyRGX",
-		tags = {"dex","tree","instance"},
 	},
 }
-
 local function loadCustomTools()
 	local g = (getgenv and getgenv()) or _G
-	local saved = g[CONFIG.TOOLS_KEY]
-	if type(saved) == "table" then return saved end
+	local s = g[CONFIG.TOOLS_KEY]
+	if type(s) == "table" then return s end
 	return {}
 end
-
 local function saveCustomTools(list)
 	local g = (getgenv and getgenv()) or _G
 	g[CONFIG.TOOLS_KEY] = list
 end
-
 local function getAllTools()
 	local all = {}
 	for _, t in ipairs(DEFAULT_TOOLS) do table.insert(all, t) end
@@ -583,30 +496,27 @@ local function getAllTools()
 	return all
 end
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SECTION 8: MAIN HUB UI
--- ═══════════════════════════════════════════════════════════════════════════
-
+-- ═══ MAIN SCREEN GUI ═══
 local SG = Instance.new("ScreenGui")
 SG.Name="ReigaXHub";SG.ResetOnSpawn=false;SG.DisplayOrder=30
 SG.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
 SG.Parent=(gethui and gethui()) or LP.PlayerGui
 
--- ─── FLOATING BUTTON ───
-local OB = Bt("", UDim2.new(0,60,0,60), UDim2.new(0,14,0.5,-30), T.bg_panel, T.text, 24, SG)
-OB.ZIndex=100; mkC(16,OB)
+-- FLOATING BUTTON
+local OB = Bt("", UDim2.new(0,52,0,52), UDim2.new(0,12,0.5,-26), T.bg_panel, T.text, 20, SG)
+OB.ZIndex=100; mkC(14,OB)
 local obStr = mkS(T.accent, 2, OB); obStr.Transparency=0.3
 
 local obImg = Instance.new("ImageLabel")
-obImg.Size=UDim2.new(1,-10,1,-10); obImg.Position=UDim2.new(0,5,0,5)
+obImg.Size=UDim2.new(1,-8,1,-8); obImg.Position=UDim2.new(0,4,0,4)
 obImg.BackgroundTransparency=1; obImg.ScaleType=Enum.ScaleType.Fit; obImg.Parent=OB
-local obFb = Lb("RX", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 20, Enum.Font.GothamBold, OB, Enum.TextXAlignment.Center)
+local obFb = Lb("RX", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 16, Enum.Font.GothamBold, OB, Enum.TextXAlignment.Center)
 obFb.TextScaled=true; obFb.Visible=false
 Fallback.logo(obImg, CONFIG.LOGO_IDS, obFb)
 
 local savedFP = State.get("floating_pos")
 if savedFP and type(savedFP) == "table" then
-	OB.Position = UDim2.new(0, savedFP.x or 14, 0, savedFP.y or 200)
+	OB.Position = UDim2.new(0, savedFP.x or 12, 0, savedFP.y or 200)
 end
 
 OB.MouseEnter:Connect(function()
@@ -652,18 +562,33 @@ UIS.InputChanged:Connect(function(i)
 	end
 end)
 
--- ─── MAIN WINDOW ───
-local WIN_W, WIN_H = 820, 620
-local WIN = Fr(T.bg_main, UDim2.new(0,WIN_W,0,WIN_H), UDim2.new(0.5,-WIN_W/2,0.5,-WIN_H/2), SG, 20)
+-- ═══ MAIN WINDOW (DESIGN 500×460, scaled) ═══
+local WIN = Fr(T.bg_main, UDim2.new(0,DESIGN_W,0,DESIGN_H), UDim2.new(0,0,0,0), SG, 18)
 WIN.Visible=false
 WIN.ClipsDescendants=true
 mkS(T.accent_dim, 1.2, WIN).Transparency=0.4
 gradient(WIN, {T.bg_main, T.bg_dark}, 135)
 
-local savedPos = State.get("window_pos")
-if savedPos and type(savedPos) == "table" then
-	WIN.Position = UDim2.new(0, savedPos.x, 0, savedPos.y)
+local uiScale = Instance.new("UIScale")
+uiScale.Scale = fitScale
+uiScale.Parent = WIN
+
+local function centerWin()
+	local aw = DESIGN_W * fitScale
+	local ah = DESIGN_H * fitScale
+	WIN.Position = UDim2.new(0.5, -aw/2, 0.5, -ah/2)
 end
+centerWin()
+
+-- Viewport change handler (rotation)
+ConnPool.track(UIS:GetPropertyChangedSignal("CameraViewportSize"):Connect(function()
+	local newScale = calcScale()
+	if math.abs(newScale - fitScale) > 0.05 then
+		fitScale = newScale
+		uiScale.Scale = fitScale
+		centerWin()
+	end
+end), "viewport")
 
 local hubOpen = false
 OB.MouseButton1Click:Connect(function()
@@ -674,34 +599,31 @@ OB.MouseButton1Click:Connect(function()
 	end
 end)
 
--- ─── TITLE BAR ───
-local TB = Fr(T.bg_panel, UDim2.new(1,0,0,60), UDim2.new(0,0,0,0), WIN)
+-- TITLE BAR (48px)
+local TB = Fr(T.bg_panel, UDim2.new(1,0,0,48), UDim2.new(0,0,0,0), WIN)
 gradient(TB, {Color3.fromRGB(22,30,48), T.bg_panel}, 90)
+Fr(T.accent, UDim2.new(1,-24,0,1), UDim2.new(0,12,0,0), TB, 1).BackgroundTransparency=0.4
 
--- Top glow line
-Fr(T.accent, UDim2.new(1,-40,0,2), UDim2.new(0,20,0,0), TB, 1).BackgroundTransparency=0.4
-
-local tbLogo = Fr(T.bg_card, UDim2.new(0,42,0,42), UDim2.new(0,12,0.5,-21), TB, 12)
+local tbLogo = Fr(T.bg_card, UDim2.new(0,32,0,32), UDim2.new(0,10,0.5,-16), TB, 8)
 tbLogo.ClipsDescendants=true
-mkS(T.accent, 1.2, tbLogo).Transparency=0.3
+mkS(T.accent, 1, tbLogo).Transparency=0.3
 gradient(tbLogo, {T.bg_card, T.bg_card2})
 
 local tbImg = Instance.new("ImageLabel")
-tbImg.Size=UDim2.new(1,-8,1,-8); tbImg.Position=UDim2.new(0,4,0,4)
+tbImg.Size=UDim2.new(1,-6,1,-6); tbImg.Position=UDim2.new(0,3,0,3)
 tbImg.BackgroundTransparency=1; tbImg.ScaleType=Enum.ScaleType.Fit; tbImg.Parent=tbLogo
-local tbFb = Lb("RX", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 14, Enum.Font.GothamBold, tbLogo, Enum.TextXAlignment.Center)
+local tbFb = Lb("RX", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 10, Enum.Font.GothamBold, tbLogo, Enum.TextXAlignment.Center)
 tbFb.TextScaled=true; tbFb.Visible=false
 Fallback.logo(tbImg, CONFIG.LOGO_IDS, tbFb)
 
-Lb("ReigaX Hub", UDim2.new(0,200,0,26), UDim2.new(0,64,0,8), T.text, 18, Enum.Font.GothamBold, TB)
-Lb("Universal Script Loader", UDim2.new(0,200,0,16), UDim2.new(0,64,0,34), T.text_sec, 11, Enum.Font.Gotham, TB)
+Lb("ReigaX Hub", UDim2.new(0,150,0,20), UDim2.new(0,50,0,8), T.text, 13, Enum.Font.GothamBold, TB)
+Lb("Universal Loader", UDim2.new(0,150,0,12), UDim2.new(0,50,0,28), T.text_sec, 9, Enum.Font.Gotham, TB)
 
-local verLbl = Lb("v"..CONFIG.VERSION, UDim2.new(0,56,0,22), UDim2.new(0,200,0.5,-11), T.accent, 11, Enum.Font.GothamBold, TB, Enum.TextXAlignment.Center)
-verLbl.BackgroundColor3=Color3.fromRGB(0,55,85); verLbl.BackgroundTransparency=0; mkC(5, verLbl)
+local verLbl = Lb("v"..CONFIG.VERSION, UDim2.new(0,40,0,18), UDim2.new(0,146,0.5,-9), T.accent, 9, Enum.Font.GothamBold, TB, Enum.TextXAlignment.Center)
+verLbl.BackgroundColor3=Color3.fromRGB(0,55,85); verLbl.BackgroundTransparency=0; mkC(4, verLbl)
 
-local statusDot = Fr(T.green, UDim2.new(0,10,0,10), UDim2.new(1,-260,0.5,-5), TB, 5)
-local statusLbl = Lb("Safe", UDim2.new(0,80,0,16), UDim2.new(1,-246,0.5,-8), T.green, 10, Enum.Font.GothamMedium, TB)
-
+local statusDot = Fr(T.green, UDim2.new(0,8,0,8), UDim2.new(1,-176,0.5,-4), TB, 4)
+local statusLbl = Lb("Safe", UDim2.new(0,60,0,14), UDim2.new(1,-164,0.5,-7), T.green, 9, Enum.Font.GothamMedium, TB)
 task.spawn(function()
 	while statusDot.Parent do
 		pcall(function()
@@ -713,15 +635,15 @@ task.spawn(function()
 	end
 end)
 
-local minBtn = Bt("—", UDim2.new(0,36,0,36), UDim2.new(1,-96,0.5,-18), T.bg_card, T.text_sec, 16, TB); mkC(9,minBtn)
-local closeBtn = Bt("✕", UDim2.new(0,36,0,36), UDim2.new(1,-54,0.5,-18), Color3.fromRGB(150,45,52), Color3.new(1,1,1), 13, TB); mkC(9,closeBtn)
+local minBtn = Bt("—", UDim2.new(0,28,0,28), UDim2.new(1,-72,0.5,-14), T.bg_card, T.text_sec, 13, TB); mkC(7,minBtn)
+local closeBtn = Bt("✕", UDim2.new(0,28,0,28), UDim2.new(1,-40,0.5,-14), Color3.fromRGB(150,45,52), Color3.new(1,1,1), 11, TB); mkC(7,closeBtn)
 
 minBtn.MouseEnter:Connect(function() TweenService:Create(minBtn, TweenInfo.new(0.12), {BackgroundColor3=T.bg_hover, TextColor3=T.accent}):Play() end)
 minBtn.MouseLeave:Connect(function() TweenService:Create(minBtn, TweenInfo.new(0.12), {BackgroundColor3=T.bg_card, TextColor3=T.text_sec}):Play() end)
 closeBtn.MouseEnter:Connect(function() TweenService:Create(closeBtn, TweenInfo.new(0.12), {BackgroundColor3=Color3.fromRGB(190,55,62)}):Play() end)
 closeBtn.MouseLeave:Connect(function() TweenService:Create(closeBtn, TweenInfo.new(0.12), {BackgroundColor3=Color3.fromRGB(150,45,52)}):Play() end)
 
--- Drag
+-- Drag (divide by scale for correct speed)
 local function isOverBtn(pos)
 	for _, b in ipairs({minBtn, closeBtn}) do
 		local ap,asz = b.AbsolutePosition, b.AbsoluteSize
@@ -744,24 +666,24 @@ end)
 UIS.InputChanged:Connect(function(i)
 	if not mfDrag or not mfDS or not mfP0 then return end
 	if i.UserInputType~=Enum.UserInputType.MouseMovement and i.UserInputType~=Enum.UserInputType.Touch then return end
-	local d=i.Position-mfDS
+	local d = (i.Position - mfDS) / fitScale
 	WIN.Position=UDim2.new(mfP0.X.Scale,mfP0.X.Offset+d.X,mfP0.Y.Scale,mfP0.Y.Offset+d.Y)
 end)
 
--- ─── CONTENT ───
-local CONTENT = Fr(T.bg_main, UDim2.new(1,0,1,-60), UDim2.new(0,0,0,60), WIN)
+-- CONTENT
+local CONTENT = Fr(T.bg_main, UDim2.new(1,0,1,-48), UDim2.new(0,0,0,48), WIN)
 CONTENT.BackgroundTransparency=1
 
 local minimized = State.get("minimized", false)
 if minimized then
 	CONTENT.Visible=false
-	WIN.Size=UDim2.new(0,WIN_W,0,60)
+	WIN.Size=UDim2.new(0,DESIGN_W,0,48)
 end
 
 minBtn.MouseButton1Click:Connect(function()
 	minimized = not minimized
 	CONTENT.Visible = not minimized
-	WIN.Size = minimized and UDim2.new(0,WIN_W,0,60) or UDim2.new(0,WIN_W,0,WIN_H)
+	WIN.Size = minimized and UDim2.new(0,DESIGN_W,0,48) or UDim2.new(0,DESIGN_W,0,DESIGN_H)
 	State.set("minimized", minimized)
 end)
 
@@ -775,21 +697,21 @@ local function showCloseConfirm()
 	backdrop.BackgroundTransparency=1; backdrop.ZIndex=200
 	TweenService:Create(backdrop, TweenInfo.new(0.25), {BackgroundTransparency=0.55}):Play()
 
-	local CD = Fr(T.bg_panel, UDim2.new(0,0,0,0), UDim2.new(0.5,0,0.5,0), SG, 18)
+	local CD = Fr(T.bg_panel, UDim2.new(0,0,0,0), UDim2.new(0.5,0,0.5,0), SG, 14)
 	CD.ZIndex=201; CD.ClipsDescendants=true
 	mkS(T.accent, 1.5, CD).Transparency=0.3
 	gradient(CD, {T.bg_panel, T.bg_dark}, 90)
 
-	Lb("Close ReigaX Hub?", UDim2.new(0.9,0,0,26), UDim2.new(0.05,0,0,18), T.text, 15, Enum.Font.GothamBold, CD, Enum.TextXAlignment.Center)
-	Lb("All tools will be unloaded", UDim2.new(0.9,0,0,20), UDim2.new(0.05,0,0,48), T.text_sec, 11, Enum.Font.Gotham, CD, Enum.TextXAlignment.Center)
+	Lb("Close ReigaX Hub?", UDim2.new(0.9,0,0,22), UDim2.new(0.05,0,0,14), T.text, 12, Enum.Font.GothamBold, CD, Enum.TextXAlignment.Center)
+	Lb("All tools will be unloaded", UDim2.new(0.9,0,0,16), UDim2.new(0.05,0,0,38), T.text_sec, 10, Enum.Font.Gotham, CD, Enum.TextXAlignment.Center)
 
-	local YesB = Bt("Yes", UDim2.new(0.42,0,0,36), UDim2.new(0.06,0,1,-50), T.red, Color3.new(1,1,1), 13, CD)
-	YesB.ZIndex=202; mkC(9,YesB)
-	local NoB = Bt("No", UDim2.new(0.42,0,0,36), UDim2.new(0.52,0,1,-50), T.green, Color3.new(1,1,1), 13, CD)
-	NoB.ZIndex=202; mkC(9,NoB)
+	local YesB = Bt("Yes", UDim2.new(0.42,0,0,32), UDim2.new(0.06,0,1,-42), T.red, Color3.new(1,1,1), 11, CD)
+	YesB.ZIndex=202; mkC(7,YesB)
+	local NoB = Bt("No", UDim2.new(0.42,0,0,32), UDim2.new(0.52,0,1,-42), T.green, Color3.new(1,1,1), 11, CD)
+	NoB.ZIndex=202; mkC(7,NoB)
 
 	TweenService:Create(CD, TweenInfo.new(0.35, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
-		Size=UDim2.new(0,320,0,160), Position=UDim2.new(0.5,-160,0.5,-80),
+		Size=UDim2.new(0,280,0,140), Position=UDim2.new(0.5,-140,0.5,-70),
 	}):Play()
 
 	YesB.MouseButton1Click:Connect(function()
@@ -800,9 +722,7 @@ local function showCloseConfirm()
 	end)
 	NoB.MouseButton1Click:Connect(function()
 		confirmShowing=false
-		TweenService:Create(CD, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), {
-			Size=UDim2.new(0,0,0,0), Position=UDim2.new(0.5,0,0.5,0),
-		}):Play()
+		TweenService:Create(CD, TweenInfo.new(0.2), {Size=UDim2.new(0,0,0,0), Position=UDim2.new(0.5,0,0.5,0)}):Play()
 		TweenService:Create(backdrop, TweenInfo.new(0.2), {BackgroundTransparency=1}):Play()
 		task.wait(0.22)
 		pcall(function() CD:Destroy(); backdrop:Destroy() end)
@@ -810,115 +730,96 @@ local function showCloseConfirm()
 end
 closeBtn.MouseButton1Click:Connect(showCloseConfirm)
 
--- ─── SEARCH BAR ───
-local searchBox = Fr(T.bg_input, UDim2.new(1,-32,0,44), UDim2.new(0,16,0,16), CONTENT, 12)
+-- SEARCH (36px)
+local searchBox = Fr(T.bg_input, UDim2.new(1,-24,0,36), UDim2.new(0,12,0,10), CONTENT, 10)
 mkS(T.border, 1, searchBox).Transparency=0.5
-Lb("🔍", UDim2.new(0,28,1,0), UDim2.new(0,10,0,0), T.text_muted, 15, Enum.Font.GothamBold, searchBox, Enum.TextXAlignment.Center)
+Lb("🔍", UDim2.new(0,24,1,0), UDim2.new(0,8,0,0), T.text_muted, 12, Enum.Font.GothamBold, searchBox, Enum.TextXAlignment.Center)
 
 local searchInput = Instance.new("TextBox")
-searchInput.Size=UDim2.new(1,-48,1,0); searchInput.Position=UDim2.new(0,40,0,0)
-searchInput.BackgroundTransparency=1; searchInput.TextColor3=T.text; searchInput.TextSize=12
+searchInput.Size=UDim2.new(1,-40,1,0); searchInput.Position=UDim2.new(0,32,0,0)
+searchInput.BackgroundTransparency=1; searchInput.TextColor3=T.text; searchInput.TextSize=10
 searchInput.Font=Enum.Font.Gotham; searchInput.TextXAlignment=Enum.TextXAlignment.Left
-searchInput.PlaceholderText="Search tools, or paste URL..."; searchInput.PlaceholderColor3=T.text_muted
+searchInput.PlaceholderText="Search or paste URL..."; searchInput.PlaceholderColor3=T.text_muted
 searchInput.Text=""; searchInput.ClearTextOnFocus=false; searchInput.BorderSizePixel=0
 searchInput.Parent=searchBox
 
--- Search icon right
-local searchBadge = Lb("URL", UDim2.new(0,34,0,20), UDim2.new(1,-46,0.5,-10), T.accent, 9, Enum.Font.GothamBold, searchBox, Enum.TextXAlignment.Center)
+local searchBadge = Lb("URL", UDim2.new(0,30,0,18), UDim2.new(1,-38,0.5,-9), T.accent, 8, Enum.Font.GothamBold, searchBox, Enum.TextXAlignment.Center)
 searchBadge.BackgroundColor3=T.bg_card; searchBadge.BackgroundTransparency=0; mkC(4, searchBadge)
 
--- ─── TOOLS GRID ───
+-- CARDS GRID (2 cols on design 500)
 local gridScroll = Instance.new("ScrollingFrame")
-gridScroll.Position=UDim2.new(0,16,0,72); gridScroll.Size=UDim2.new(1,-32,1,-172)
+gridScroll.Position=UDim2.new(0,12,0,56); gridScroll.Size=UDim2.new(1,-24,1,-152)
 gridScroll.BackgroundTransparency=1; gridScroll.BorderSizePixel=0
-gridScroll.ScrollBarThickness=5; gridScroll.ScrollBarImageColor3=T.accent
+gridScroll.ScrollBarThickness=4; gridScroll.ScrollBarImageColor3=T.accent
 gridScroll.CanvasSize=UDim2.new(0,0,0,0); gridScroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
 gridScroll.Parent=CONTENT
 do
 	local gl = Instance.new("UIGridLayout")
-	gl.CellSize=UDim2.new(0,250,0,120)
-	gl.CellPadding=UDim2.new(0,12,0,12)
+	gl.CellSize=UDim2.new(0.5, -6, 0, 92)
+	gl.CellPadding=UDim2.new(0,12,0,10)
 	gl.SortOrder=Enum.SortOrder.LayoutOrder
 	gl.Parent=gridScroll
 end
 
--- ─── STATUS BAR ───
-local STATUSBAR = Fr(T.bg_panel, UDim2.new(1,-32,0,46), UDim2.new(0,16,1,-100), CONTENT, 10)
+-- STATUS BAR (36px)
+local STATUSBAR = Fr(T.bg_panel, UDim2.new(1,-24,0,36), UDim2.new(0,12,1,-80), CONTENT, 8)
 mkS(T.border, 1, STATUSBAR).Transparency=0.5
 gradient(STATUSBAR, {T.bg_panel, T.bg_dark}, 0)
 
--- Status stat slots
-local statSlots = {}
-local function createStatSlot(icon, label, xpos, width)
-	local slot = Fr(T.bg_card, UDim2.new(0,width,1,-12), UDim2.new(0,xpos,0,6), STATUSBAR, 6)
+local function statSlot(icon, label, x, w)
+	local slot = Fr(T.bg_card, UDim2.new(0,w,1,-8), UDim2.new(0,x,0,4), STATUSBAR, 5)
 	slot.BackgroundTransparency=0.3
-	Lb(icon, UDim2.new(0,24,1,0), UDim2.new(0,6,0,0), T.accent, 13, Enum.Font.GothamBold, slot, Enum.TextXAlignment.Center)
-	Lb(label, UDim2.new(0,60,0,10), UDim2.new(0,30,0,4), T.text_muted, 8, Enum.Font.Gotham, slot)
-	local val = Lb("--", UDim2.new(0,100,0,14), UDim2.new(0,30,0,16), T.text, 11, Enum.Font.GothamBold, slot)
+	Lb(icon, UDim2.new(0,20,1,0), UDim2.new(0,4,0,0), T.accent, 11, Enum.Font.GothamBold, slot, Enum.TextXAlignment.Center)
+	Lb(label, UDim2.new(0,50,0,8), UDim2.new(0,24,0,3), T.text_muted, 7, Enum.Font.Gotham, slot)
+	local val = Lb("--", UDim2.new(0,80,0,12), UDim2.new(0,24,0,13), T.text, 9, Enum.Font.GothamBold, slot)
 	return val
 end
 
-local statExecutor = createStatSlot("⚡", "Executor", 6, 140)
-local statFPS = createStatSlot("🎯", "FPS", 152, 80)
-local statPing = createStatSlot("📡", "Ping", 238, 90)
-local statMem = createStatSlot("💾", "Memory", 334, 110)
-local statUptime = createStatSlot("⏱", "Uptime", 450, 100)
-local statPlayers = createStatSlot("👥", "Players", 556, 100)
-local statVersion = createStatSlot("📦", "Version", 662, 110)
+local sExec = statSlot("⚡", "Executor", 4, 100)
+local sFPS = statSlot("🎯", "FPS", 108, 60)
+local sPing = statSlot("📡", "Ping", 172, 68)
+local sMem = statSlot("💾", "Mem", 244, 68)
+local sTime = statSlot("⏱", "Uptime", 316, 76)
+local sPlay = statSlot("👥", "Players", 396, 76)
 
-statExecutor.Text = Exec.name
-statVersion.Text = "v"..CONFIG.VERSION
+sExec.Text = Exec.name
 
--- Live stats update
 task.spawn(function()
 	while STATUSBAR.Parent do
 		task.wait(CONFIG.STATS_REFRESH)
 		pcall(function()
 			local f = fps.value
-			statFPS.Text = f..""
-			statFPS.TextColor3 = f >= 55 and T.green or f >= 30 and T.yellow or T.red
-
+			sFPS.Text = f..""
+			sFPS.TextColor3 = f>=55 and T.green or f>=30 and T.yellow or T.red
 			local p = getPing()
-			statPing.Text = p.."ms"
-			statPing.TextColor3 = p <= 80 and T.green or p <= 180 and T.yellow or T.red
-
+			sPing.Text = p.."ms"
+			sPing.TextColor3 = p<=80 and T.green or p<=180 and T.yellow or T.red
 			local m = getMemory()
-			statMem.Text = m.."MB"
-			statMem.TextColor3 = m <= 600 and T.text or m <= 1200 and T.yellow or T.red
-
-			statUptime.Text = fmtUptime(tick() - startTick)
-			statPlayers.Text = tostring(#Players:GetPlayers())
-
-			-- Executor might not be detected on first pass
-			if statExecutor.Text == "unknown" and Exec.name ~= "unknown" then
-				statExecutor.Text = Exec.name
-			end
+			sMem.Text = m.."MB"
+			sMem.TextColor3 = m<=600 and T.text or m<=1200 and T.yellow or T.red
+			sTime.Text = fmtUptime(tick() - startTick)
+			sPlay.Text = tostring(#Players:GetPlayers())
+			if sExec.Text == "unknown" and Exec.name ~= "unknown" then sExec.Text = Exec.name end
 		end)
 	end
 end)
 
--- ─── FOOTER BUTTONS ───
-local footer = Fr(T.bg_panel, UDim2.new(1,-32,0,40), UDim2.new(0,16,1,-46), CONTENT, 10)
+-- FOOTER (36px)
+local footer = Fr(T.bg_panel, UDim2.new(1,-24,0,32), UDim2.new(0,12,1,-42), CONTENT, 8)
 footer.BackgroundTransparency=1
 
-local urlBtn = Bt("🔗  Add URL", UDim2.new(0,130,1,0), UDim2.new(0,0,0,0), T.accent, Color3.new(1,1,1), 11, footer)
-mkC(9, urlBtn)
-gradient(urlBtn, {T.accent, T.accent_dim}, 90)
+local urlBtn = Bt("🔗 URL", UDim2.new(0,80,1,0), UDim2.new(0,0,0,0), T.accent, Color3.new(1,1,1), 10, footer)
+mkC(7, urlBtn); gradient(urlBtn, {T.accent, T.accent_dim}, 90)
 
-local settBtn = Bt("⚙️  Settings", UDim2.new(0,120,1,0), UDim2.new(0,140,0,0), T.bg_card, T.text, 11, footer)
-mkC(9, settBtn)
-mkS(T.border, 1, settBtn).Transparency=0.5
+local settBtn = Bt("⚙️ Settings", UDim2.new(0,90,1,0), UDim2.new(0,88,0,0), T.bg_card, T.text, 10, footer)
+mkC(7, settBtn); mkS(T.border, 1, settBtn).Transparency=0.5
 
-local diagBtn = Bt("🛠️  Diagnostics", UDim2.new(0,130,1,0), UDim2.new(0,270,0,0), T.bg_card, T.text, 11, footer)
-mkC(9, diagBtn)
-mkS(T.border, 1, diagBtn).Transparency=0.5
+local diagBtn = Bt("🛠️ Info", UDim2.new(0,80,1,0), UDim2.new(0,186,0,0), T.bg_card, T.text, 10, footer)
+mkC(7, diagBtn); mkS(T.border, 1, diagBtn).Transparency=0.5
 
-Lb("ReigaXCommunity", UDim2.new(0,200,1,0), UDim2.new(1,-210,0,0), T.text_muted, 10, Enum.Font.Gotham, footer, Enum.TextXAlignment.Right)
+Lb("ReigaXCommunity", UDim2.new(0,140,1,0), UDim2.new(1,-140,0,0), T.text_muted, 9, Enum.Font.Gotham, footer, Enum.TextXAlignment.Right)
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SECTION 9: TOOL CARDS
--- ═══════════════════════════════════════════════════════════════════════════
-
+-- ═══ TOOL CARD ═══
 local colorMap = {
 	accent=T.accent, purple=T.purple, pink=T.pink, green=T.green,
 	orange=T.orange, yellow=T.yellow, red=T.red,
@@ -927,40 +828,33 @@ local colorMap = {
 local function createToolCard(tool, order)
 	local accentColor = colorMap[tool.color] or T.accent
 
-	local card = Fr(T.bg_card, UDim2.new(0,0,0,0), UDim2.new(0,0,0,0), gridScroll, 12)
+	local card = Fr(T.bg_card, UDim2.new(0,0,0,0), UDim2.new(0,0,0,0), gridScroll, 10)
 	card.LayoutOrder=order
 	card.ClipsDescendants=true
 	card.BackgroundTransparency=0.05
 	mkS(accentColor, 1, card).Transparency=0.55
 	gradient(card, {T.bg_card, T.bg_card2}, 135)
 
-	-- Left accent stripe
-	Fr(accentColor, UDim2.new(0,3,1,-16), UDim2.new(0,4,0,8), card, 2)
+	Fr(accentColor, UDim2.new(0,3,1,-12), UDim2.new(0,3,0,6), card, 2)
 
-	-- Icon
-	local iconBox = Fr(accentColor, UDim2.new(0,44,0,44), UDim2.new(0,14,0,14), card, 12)
+	local iconBox = Fr(accentColor, UDim2.new(0,34,0,34), UDim2.new(0,10,0,10), card, 9)
 	iconBox.BackgroundTransparency=0.2
-	mkS(accentColor, 1.2, iconBox).Transparency=0.3
+	mkS(accentColor, 1, iconBox).Transparency=0.3
 	gradient(iconBox, {accentColor, T.bg_card}, 135)
-	local iconLbl = Lb(tool.icon or "🔗", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), accentColor, 20, Enum.Font.GothamBold, iconBox, Enum.TextXAlignment.Center)
-	iconLbl.TextScaled=true
+	Lb(tool.icon or "🔗", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), accentColor, 15, Enum.Font.GothamBold, iconBox, Enum.TextXAlignment.Center).TextScaled=true
 
-	-- Text
-	Lb(tool.name, UDim2.new(1,-72,0,20), UDim2.new(0,66,0,14), T.text, 13, Enum.Font.GothamBold, card)
-	Lb(tool.desc, UDim2.new(1,-72,0,30), UDim2.new(0,66,0,34), T.text_sec, 10, Enum.Font.Gotham, card, Enum.TextXAlignment.Left, true)
+	Lb(tool.name, UDim2.new(1,-52,0,16), UDim2.new(0,50,0,10), T.text, 10, Enum.Font.GothamBold, card)
+	Lb(tool.desc, UDim2.new(1,-52,0,22), UDim2.new(0,50,0,26), T.text_sec, 8, Enum.Font.Gotham, card, Enum.TextXAlignment.Left, true)
 
-	-- URL preview
-	local urlShort = (tool.url or ""):gsub("https?://",""):gsub("raw%.githubusercontent%.com/","github/")
-	if #urlShort > 34 then urlShort = urlShort:sub(1,34).."..." end
-	Lb("🔗 "..urlShort, UDim2.new(1,-20,0,14), UDim2.new(0,66,0,62), T.text_muted, 9, Enum.Font.Code, card)
+	local urlShort = (tool.url or ""):gsub("https?://",""):gsub("raw%.githubusercontent%.com/","gh/")
+	if #urlShort > 32 then urlShort = urlShort:sub(1,32).."..." end
+	Lb("🔗 "..urlShort, UDim2.new(1,-16,0,12), UDim2.new(0,50,0,50), T.text_muted, 7, Enum.Font.Code, card)
 
-	-- Status dot
-	local dot = Fr(T.text_muted, UDim2.new(0,8,0,8), UDim2.new(1,-16,0,12), card, 4)
+	local dot = Fr(T.text_muted, UDim2.new(0,6,0,6), UDim2.new(1,-12,0,10), card, 3)
 
-	-- Launch button
-	local actB = Bt("▶  Launch", UDim2.new(1,-28,0,26), UDim2.new(0,14,1,-34), accentColor, Color3.new(1,1,1), 10, card)
+	local actB = Bt("▶ Launch", UDim2.new(1,-20,0,22), UDim2.new(0,10,1,-28), accentColor, Color3.new(1,1,1), 9, card)
 	actB.BackgroundTransparency=0.2
-	mkC(6, actB)
+	mkC(5, actB)
 	gradient(actB, {accentColor, T.bg_card}, 90)
 
 	card.MouseEnter:Connect(function()
@@ -973,35 +867,23 @@ local function createToolCard(tool, order)
 	end)
 
 	local function launch()
-		if not tool.url then
-			showToast(tool.name, "No URL configured", "error")
-			return
-		end
+		if not tool.url then showToast(tool.name, "No URL", "error"); return end
 		dot.BackgroundColor3 = T.yellow
-		actB.Text = "⏳  Loading..."
-		showToast(tool.name, "Fetching from URL...", "info")
-
+		actB.Text = "⏳ Loading"
+		showToast(tool.name, "Fetching...", "info")
 		task.spawn(function()
 			local ok, err = URL.load(tool.url, tool.id)
 			if ok then
 				dot.BackgroundColor3 = T.green
-				actB.Text = "✓  Loaded"
-				showToast(tool.name, "Script loaded successfully", "success")
+				actB.Text = "✓ Loaded"
+				showToast(tool.name, "Loaded", "success")
 				State.set("last_tool", tool.id)
-				task.delay(1.5, function()
-					if actB.Parent then
-						actB.Text = "▶  Launch"
-					end
-				end)
+				task.delay(1.5, function() if actB.Parent then actB.Text="▶ Launch" end end)
 			else
 				dot.BackgroundColor3 = T.red
-				actB.Text = "✗  Failed"
-				showToast(tool.name.." Failed", tostring(err), "error")
-				task.delay(2, function()
-					if actB.Parent then
-						actB.Text = "▶  Launch"
-					end
-				end)
+				actB.Text = "✗ Failed"
+				showToast(tool.name.." Fail", tostring(err), "error")
+				task.delay(2, function() if actB.Parent then actB.Text="▶ Launch" end end)
 			end
 		end)
 	end
@@ -1009,11 +891,9 @@ local function createToolCard(tool, order)
 	actB.MouseButton1Click:Connect(launch)
 	card.InputBegan:Connect(function(i)
 		if i.UserInputType==Enum.UserInputType.MouseButton1 or i.UserInputType==Enum.UserInputType.Touch then
-			local key = "last_click_"..tool.id
+			local key = "lc_"..tool.id
 			local now = tick()
-			if card:GetAttribute(key) and now - card:GetAttribute(key) < 0.4 then
-				launch()
-			end
+			if card:GetAttribute(key) and now - card:GetAttribute(key) < 0.4 then launch() end
 			card:SetAttribute(key, now)
 		end
 	end)
@@ -1021,7 +901,6 @@ local function createToolCard(tool, order)
 	return card
 end
 
--- Refresh tools (URL only)
 function refreshTools()
 	for _, c in ipairs(gridScroll:GetChildren()) do
 		if c:IsA("Frame") then c:Destroy() end
@@ -1029,34 +908,25 @@ function refreshTools()
 	local query = (searchInput.Text or ""):lower()
 	local order = 0
 	for _, tool in ipairs(getAllTools()) do
-		local match = query == "" or
+		local match = query=="" or
 			tool.name:lower():find(query,1,true) or
-			tool.desc:lower():find(query,1,true) or
-			(tool.url and tool.url:lower():find(query,1,true))
-		if match then
-			order = order + 1
-			createToolCard(tool, order)
-		end
+			tool.desc:lower():find(query,1,true)
+		if match then order = order + 1; createToolCard(tool, order) end
 	end
-	-- If query is a URL, show "load custom URL" card
 	if query:match("^https?://") then
 		order = order + 1
-		local urlCard = Fr(T.bg_card, UDim2.new(0,0,0,0), UDim2.new(0,0,0,0), gridScroll, 12)
-		urlCard.LayoutOrder=order
-		urlCard.ClipsDescendants=true
+		local urlCard = Fr(T.bg_card, UDim2.new(0,0,0,0), UDim2.new(0,0,0,0), gridScroll, 10)
+		urlCard.LayoutOrder=order; urlCard.ClipsDescendants=true
 		mkS(T.accent, 1, urlCard).Transparency=0.4
 		gradient(urlCard, {T.bg_card, T.bg_card2}, 135)
-		Fr(T.accent, UDim2.new(0,3,1,-16), UDim2.new(0,4,0,8), urlCard, 2)
-
-		local iconBox = Fr(T.accent, UDim2.new(0,44,0,44), UDim2.new(0,14,0,14), urlCard, 12)
+		Fr(T.accent, UDim2.new(0,3,1,-12), UDim2.new(0,3,0,6), urlCard, 2)
+		local iconBox = Fr(T.accent, UDim2.new(0,34,0,34), UDim2.new(0,10,0,10), urlCard, 9)
 		iconBox.BackgroundTransparency=0.2
-		Lb("🔗", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 20, Enum.Font.GothamBold, iconBox, Enum.TextXAlignment.Center).TextScaled=true
-
-		Lb("Load from URL", UDim2.new(1,-72,0,20), UDim2.new(0,66,0,14), T.accent, 13, Enum.Font.GothamBold, urlCard)
-		Lb(query:sub(1,40).."...", UDim2.new(1,-72,0,30), UDim2.new(0,66,0,34), T.text_sec, 10, Enum.Font.Gotham, urlCard, Enum.TextXAlignment.Left, true)
-
-		local execB = Bt("▶  Execute", UDim2.new(1,-28,0,26), UDim2.new(0,14,1,-34), T.green, Color3.new(1,1,1), 10, urlCard)
-		mkC(6, execB); gradient(execB, {T.green, T.bg_card}, 90)
+		Lb("🔗", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 15, Enum.Font.GothamBold, iconBox, Enum.TextXAlignment.Center).TextScaled=true
+		Lb("Load from URL", UDim2.new(1,-52,0,16), UDim2.new(0,50,0,10), T.accent, 10, Enum.Font.GothamBold, urlCard)
+		Lb(query:sub(1,32).."...", UDim2.new(1,-52,0,22), UDim2.new(0,50,0,26), T.text_sec, 8, Enum.Font.Gotham, urlCard, Enum.TextXAlignment.Left, true)
+		local execB = Bt("▶ Execute", UDim2.new(1,-20,0,22), UDim2.new(0,10,1,-28), T.green, Color3.new(1,1,1), 9, urlCard)
+		mkC(5, execB); gradient(execB, {T.green, T.bg_card}, 90)
 		execB.MouseButton1Click:Connect(function()
 			showToast("URL", "Loading...", "info")
 			local ok, err = URL.load(query, "custom")
@@ -1066,42 +936,38 @@ function refreshTools()
 	end
 end
 
--- Search handler
-local searchToken = 0
+local searchToken=0
 searchInput:GetPropertyChangedSignal("Text"):Connect(function()
-	searchToken = searchToken + 1
-	local tok = searchToken
+	searchToken=searchToken+1
+	local tok=searchToken
 	task.delay(0.25, function()
-		if searchToken ~= tok then return end
+		if searchToken~=tok then return end
 		refreshTools()
 	end)
 end)
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SECTION 10: ADD URL MODAL
--- ═══════════════════════════════════════════════════════════════════════════
-
+-- ═══ ADD URL MODAL ═══
 local function showAddURL()
-	local modal = Fr(T.bg_panel, UDim2.new(0,560,0,320), UDim2.new(0.5,-280,0.5,-160), SG, 18)
+	local modal = Fr(T.bg_panel, UDim2.new(0,420,0,280), UDim2.new(0.5,-210,0.5,-140), SG, 14)
 	modal.ZIndex=60; modal.ClipsDescendants=true
 	mkS(T.accent, 1.5, modal).Transparency=0.3
 	gradient(modal, {T.bg_panel, T.bg_dark}, 90)
 
-	local header = Fr(T.bg_card, UDim2.new(1,0,0,44), UDim2.new(0,0,0,0), modal); header.ZIndex=61
-	Lb("🔗  Add Custom Tool URL", UDim2.new(1,-60,1,0), UDim2.new(0,16,0,0), T.accent, 14, Enum.Font.GothamBold, header).ZIndex=62
-	local cBtn = Bt("✕", UDim2.new(0,30,0,30), UDim2.new(1,-38,0.5,-15), T.bg_dark, T.red, 12, header)
-	cBtn.ZIndex=62; mkC(6,cBtn)
+	local header = Fr(T.bg_card, UDim2.new(1,0,0,36), UDim2.new(0,0,0,0), modal); header.ZIndex=61
+	Lb("🔗  Add Tool URL", UDim2.new(1,-50,1,0), UDim2.new(0,12,0,0), T.accent, 12, Enum.Font.GothamBold, header).ZIndex=62
+	local cBtn = Bt("✕", UDim2.new(0,24,0,24), UDim2.new(1,-30,0.5,-12), T.bg_dark, T.red, 10, header)
+	cBtn.ZIndex=62; mkC(5,cBtn)
 	cBtn.MouseButton1Click:Connect(function() pcall(function() modal:Destroy() end) end)
 
 	local function lbl(text, y)
-		return Lb(text, UDim2.new(1,-40,0,16), UDim2.new(0,20,0,y), T.text_sec, 10, Enum.Font.GothamBold, modal)
+		return Lb(text, UDim2.new(1,-24,0,14), UDim2.new(0,14,0,y), T.text_sec, 9, Enum.Font.GothamBold, modal)
 	end
 	local function input(placeholder, y)
-		local box = Fr(T.bg_input, UDim2.new(1,-40,0,36), UDim2.new(0,20,0,y), modal, 6)
+		local box = Fr(T.bg_input, UDim2.new(1,-28,0,30), UDim2.new(0,14,0,y), modal, 5)
 		mkS(T.border, 1, box).Transparency=0.4
 		local tb = Instance.new("TextBox")
-		tb.Size=UDim2.new(1,-16,1,0); tb.Position=UDim2.new(0,8,0,0)
-		tb.BackgroundTransparency=1; tb.TextColor3=T.text; tb.TextSize=11
+		tb.Size=UDim2.new(1,-12,1,0); tb.Position=UDim2.new(0,6,0,0)
+		tb.BackgroundTransparency=1; tb.TextColor3=T.text; tb.TextSize=10
 		tb.Font=Enum.Font.Code; tb.TextXAlignment=Enum.TextXAlignment.Left
 		tb.PlaceholderText=placeholder; tb.PlaceholderColor3=T.text_muted
 		tb.Text=""; tb.ClearTextOnFocus=false; tb.BorderSizePixel=0
@@ -1109,79 +975,67 @@ local function showAddURL()
 		return tb
 	end
 
-	lbl("Tool Name", 56)
-	local nameIn = input("e.g. Auto Farm", 74)
+	lbl("Name", 44); local nameIn = input("My Tool", 60)
+	lbl("Description", 96); local descIn = input("What it does", 112)
+	lbl("URL", 148); local urlIn = input("https://raw.githubusercontent.com/...", 164)
 
-	lbl("Description", 118)
-	local descIn = input("Short description", 136)
-
-	lbl("URL (raw github / pastebin / custom)", 180)
-	local urlIn = input("https://raw.githubusercontent.com/...", 198)
-
-	local addBtn = Bt("✓  Add Tool", UDim2.new(0,160,0,38), UDim2.new(0,20,1,-58), T.green, Color3.new(1,1,1), 12, modal)
-	addBtn.ZIndex=62; mkC(8,addBtn); gradient(addBtn, {T.green, T.bg_card}, 90)
+	local addBtn = Bt("✓ Add", UDim2.new(0,110,0,30), UDim2.new(0,14,1,-42), T.green, Color3.new(1,1,1), 10, modal)
+	addBtn.ZIndex=62; mkC(6,addBtn); gradient(addBtn, {T.green, T.bg_card}, 90)
 	addBtn.MouseButton1Click:Connect(function()
-		local name = nameIn.Text
-		local desc = descIn.Text
-		local url = urlIn.Text
+		local name = nameIn.Text; local desc = descIn.Text; local url = urlIn.Text
 		if #name < 2 then showToast("Add URL", "Name too short", "error"); return end
 		if #url < 10 or not url:match("^https?://") then showToast("Add URL", "Invalid URL", "error"); return end
 		local list = loadCustomTools()
 		table.insert(list, {
 			id = "custom_"..tostring(tick()):gsub("%.",""),
-			name = name, desc = desc ~= "" and desc or "Custom URL script",
+			name = name, desc = desc~="" and desc or "Custom URL script",
 			icon = "🔗", color = "pink", url = url, custom = true,
 		})
 		saveCustomTools(list)
-		showToast("Add URL", "Tool added: "..name, "success")
+		showToast("Add URL", "Added: "..name, "success")
 		refreshTools()
 		pcall(function() modal:Destroy() end)
 	end)
 
-	local cancelBtn = Bt("Cancel", UDim2.new(0,120,0,38), UDim2.new(1,-140,1,-58), T.bg_card, T.text, 11, modal)
-	cancelBtn.ZIndex=62; mkC(8,cancelBtn)
+	local cancelBtn = Bt("Cancel", UDim2.new(0,90,0,30), UDim2.new(1,-104,1,-42), T.bg_card, T.text, 10, modal)
+	cancelBtn.ZIndex=62; mkC(6,cancelBtn)
 	cancelBtn.MouseButton1Click:Connect(function() pcall(function() modal:Destroy() end) end)
 end
-
 urlBtn.MouseButton1Click:Connect(showAddURL)
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SECTION 11: SETTINGS PANEL
--- ═══════════════════════════════════════════════════════════════════════════
-
+-- ═══ SETTINGS ═══
 local function showSettings()
-	local sett = Fr(T.bg_panel, UDim2.new(0,600,0,520), UDim2.new(0.5,-300,0.5,-260), SG, 18)
+	local sett = Fr(T.bg_panel, UDim2.new(0,460,0,420), UDim2.new(0.5,-230,0.5,-210), SG, 14)
 	sett.ZIndex=60; sett.ClipsDescendants=true
 	mkS(T.accent, 1.5, sett).Transparency=0.3
 	gradient(sett, {T.bg_panel, T.bg_dark}, 90)
 
-	local header = Fr(T.bg_card, UDim2.new(1,0,0,44), UDim2.new(0,0,0,0), sett); header.ZIndex=61
-	Lb("⚙️  Settings", UDim2.new(1,-60,1,0), UDim2.new(0,16,0,0), T.accent, 14, Enum.Font.GothamBold, header).ZIndex=62
-	local cBtn = Bt("✕", UDim2.new(0,30,0,30), UDim2.new(1,-38,0.5,-15), T.bg_dark, T.red, 12, header)
-	cBtn.ZIndex=62; mkC(6,cBtn)
+	local header = Fr(T.bg_card, UDim2.new(1,0,0,36), UDim2.new(0,0,0,0), sett); header.ZIndex=61
+	Lb("⚙️  Settings", UDim2.new(1,-50,1,0), UDim2.new(0,12,0,0), T.accent, 12, Enum.Font.GothamBold, header).ZIndex=62
+	local cBtn = Bt("✕", UDim2.new(0,24,0,24), UDim2.new(1,-30,0.5,-12), T.bg_dark, T.red, 10, header)
+	cBtn.ZIndex=62; mkC(5,cBtn)
 	cBtn.MouseButton1Click:Connect(function() pcall(function() sett:Destroy() end) end)
 
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Position=UDim2.new(0,16,0,56); scroll.Size=UDim2.new(1,-32,1,-72)
+	scroll.Position=UDim2.new(0,12,0,44); scroll.Size=UDim2.new(1,-24,1,-56)
 	scroll.BackgroundTransparency=1; scroll.BorderSizePixel=0
-	scroll.ScrollBarThickness=5; scroll.ScrollBarImageColor3=T.accent
+	scroll.ScrollBarThickness=4; scroll.ScrollBarImageColor3=T.accent
 	scroll.CanvasSize=UDim2.new(0,0,0,0); scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
 	scroll.ZIndex=61; scroll.Parent=sett
-	do local l = Instance.new("UIListLayout"); l.SortOrder=Enum.SortOrder.LayoutOrder; l.Padding=UDim.new(0,8); l.Parent=scroll end
+	do local l = Instance.new("UIListLayout"); l.SortOrder=Enum.SortOrder.LayoutOrder; l.Padding=UDim.new(0,6); l.Parent=scroll end
 
-	-- Section label
 	local function section(name)
-		local l = Lb(name, UDim2.new(1,-8,0,20), UDim2.new(0,4,0,0), T.accent, 10, Enum.Font.GothamBold, scroll)
+		local l = Lb(name, UDim2.new(1,-6,0,16), UDim2.new(0,2,0,0), T.accent, 9, Enum.Font.GothamBold, scroll)
 		l.LayoutOrder = #scroll:GetChildren()
 	end
 
 	local function toggleRow(label, initial, cb)
-		local row = Fr(T.bg_card, UDim2.new(1,-8,0,48), UDim2.new(0,4,0,0), scroll, 8)
+		local row = Fr(T.bg_card, UDim2.new(1,-6,0,40), UDim2.new(0,2,0,0), scroll, 6)
 		row.LayoutOrder = #scroll:GetChildren()
-		Lb(label, UDim2.new(1,-110,1,0), UDim2.new(0,14,0,0), T.text, 12, Enum.Font.Gotham, row)
+		Lb(label, UDim2.new(1,-90,1,0), UDim2.new(0,10,0,0), T.text, 10, Enum.Font.Gotham, row)
 		local state = initial
-		local btn = Bt(state and "ON" or "OFF", UDim2.new(0,76,0,30), UDim2.new(1,-90,0.5,-15), state and T.green or T.text_muted, Color3.new(1,1,1), 11, row)
-		btn.ZIndex=62; mkC(7,btn)
+		local btn = Bt(state and "ON" or "OFF", UDim2.new(0,60,0,26), UDim2.new(1,-70,0.5,-13), state and T.green or T.text_muted, Color3.new(1,1,1), 9, row)
+		btn.ZIndex=62; mkC(5,btn)
 		btn.MouseButton1Click:Connect(function()
 			state = not state
 			btn.Text = state and "ON" or "OFF"
@@ -1193,94 +1047,85 @@ local function showSettings()
 	section("BEHAVIOR")
 	toggleRow("URL Loader", URL.enabled, function(v)
 		URL.enabled = v
-		showToast("Settings", "URL Loader "..(v and "enabled" or "disabled"), "info")
+		showToast("Settings", "URL "..(v and "on" or "off"), "info")
 	end)
-	toggleRow("Watchdog Health Checks", State.get("watchdog", true), function(v)
+	toggleRow("Watchdog", State.get("watchdog", true), function(v)
 		State.set("watchdog", v)
-		showToast("Settings", "Watchdog "..(v and "enabled" or "disabled"), "info")
 	end)
 
 	section("CUSTOM TOOLS")
-
-	-- List custom tools with remove buttons
-	local function refreshCustomList()
+	local function refreshCustom()
 		for _, c in ipairs(scroll:GetChildren()) do
-			if c:IsA("Frame") and c:GetAttribute("custom_row") then c:Destroy() end
+			if c:IsA("Frame") and c:GetAttribute("cr") then c:Destroy() end
 		end
 		local custom = loadCustomTools()
 		if #custom == 0 then
-			local empty = Lb("No custom tools added yet", UDim2.new(1,-8,0,32), UDim2.new(0,4,0,0), T.text_muted, 11, Enum.Font.Gotham, scroll)
-			empty.LayoutOrder = 999
-			empty:SetAttribute("custom_row", true)
+			local empty = Lb("No custom tools", UDim2.new(1,-6,0,28), UDim2.new(0,2,0,0), T.text_muted, 10, Enum.Font.Gotham, scroll)
+			empty.LayoutOrder = 998
+			empty:SetAttribute("cr", true)
 			return
 		end
-		for i, tool in ipairs(custom) do
-			local row = Fr(T.bg_card, UDim2.new(1,-8,0,52), UDim2.new(0,4,0,0), scroll, 8)
+		for _, tool in ipairs(custom) do
+			local row = Fr(T.bg_card, UDim2.new(1,-6,0,44), UDim2.new(0,2,0,0), scroll, 6)
 			row.LayoutOrder = #scroll:GetChildren()
-			row:SetAttribute("custom_row", true)
-			Lb("🔗  "..tool.name, UDim2.new(1,-110,0,18), UDim2.new(0,14,0,6), T.text, 12, Enum.Font.GothamBold, row)
-			Lb(tool.url:sub(1,45).."...", UDim2.new(1,-110,0,16), UDim2.new(0,14,0,26), T.text_muted, 9, Enum.Font.Code, row)
-			local rmBtn = Bt("Remove", UDim2.new(0,80,0,28), UDim2.new(1,-94,0.5,-14), T.red, Color3.new(1,1,1), 10, row)
-			rmBtn.ZIndex=62; mkC(6,rmBtn)
+			row:SetAttribute("cr", true)
+			Lb("🔗 "..tool.name, UDim2.new(1,-80,0,16), UDim2.new(0,10,0,4), T.text, 10, Enum.Font.GothamBold, row)
+			Lb(tool.url:sub(1,38).."...", UDim2.new(1,-80,0,14), UDim2.new(0,10,0,22), T.text_muted, 8, Enum.Font.Code, row)
+			local rmBtn = Bt("Remove", UDim2.new(0,64,0,24), UDim2.new(1,-74,0.5,-12), T.red, Color3.new(1,1,1), 9, row)
+			rmBtn.ZIndex=62; mkC(5,rmBtn)
 			rmBtn.MouseButton1Click:Connect(function()
 				local list = loadCustomTools()
 				for j = #list, 1, -1 do
-					if list[j].id == tool.id then
-						table.remove(list, j); break
-					end
+					if list[j].id == tool.id then table.remove(list, j); break end
 				end
 				saveCustomTools(list)
-				showToast("Settings", "Removed: "..tool.name, "info")
-				refreshCustomList()
+				showToast("Settings", "Removed", "info")
+				refreshCustom()
 				refreshTools()
 			end)
 		end
 	end
-	refreshCustomList()
+	refreshCustom()
 
 	section("DATA")
-	local cacheRow = Fr(T.bg_card, UDim2.new(1,-8,0,48), UDim2.new(0,4,0,0), scroll, 8)
+	local cacheRow = Fr(T.bg_card, UDim2.new(1,-6,0,40), UDim2.new(0,2,0,0), scroll, 6)
 	cacheRow.LayoutOrder = #scroll:GetChildren()
-	Lb("URL Cache", UDim2.new(1,-130,1,0), UDim2.new(0,14,0,0), T.text, 12, Enum.Font.Gotham, cacheRow)
-	local clrBtn = Bt("Clear Cache", UDim2.new(0,110,0,30), UDim2.new(1,-124,0.5,-15), T.orange, Color3.new(1,1,1), 10, cacheRow)
-	clrBtn.ZIndex=62; mkC(7,clrBtn)
+	Lb("URL Cache", UDim2.new(1,-110,1,0), UDim2.new(0,10,0,0), T.text, 10, Enum.Font.Gotham, cacheRow)
+	local clrBtn = Bt("Clear", UDim2.new(0,80,0,26), UDim2.new(1,-90,0.5,-13), T.orange, Color3.new(1,1,1), 9, cacheRow)
+	clrBtn.ZIndex=62; mkC(5,clrBtn)
 	clrBtn.MouseButton1Click:Connect(function()
 		URL.clear_cache()
-		showToast("Settings", "URL cache cleared", "success")
+		showToast("Settings", "Cache cleared", "success")
 	end)
 end
-
 settBtn.MouseButton1Click:Connect(showSettings)
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SECTION 12: DIAGNOSTICS PANEL
--- ═══════════════════════════════════════════════════════════════════════════
-
+-- ═══ DIAGNOSTICS ═══
 local function showDiagnostics()
-	local diag = Fr(T.bg_panel, UDim2.new(0,640,0,540), UDim2.new(0.5,-320,0.5,-270), SG, 18)
+	local diag = Fr(T.bg_panel, UDim2.new(0,460,0,460), UDim2.new(0.5,-230,0.5,-230), SG, 14)
 	diag.ZIndex=60; diag.ClipsDescendants=true
 	mkS(T.orange, 1.5, diag).Transparency=0.3
 	gradient(diag, {T.bg_panel, T.bg_dark}, 90)
 
-	local header = Fr(T.bg_card, UDim2.new(1,0,0,44), UDim2.new(0,0,0,0), diag); header.ZIndex=61
-	Lb("🛠️  Diagnostics", UDim2.new(1,-60,1,0), UDim2.new(0,16,0,0), T.orange, 14, Enum.Font.GothamBold, header).ZIndex=62
-	local cBtn = Bt("✕", UDim2.new(0,30,0,30), UDim2.new(1,-38,0.5,-15), T.bg_dark, T.red, 12, header)
-	cBtn.ZIndex=62; mkC(6,cBtn)
+	local header = Fr(T.bg_card, UDim2.new(1,0,0,36), UDim2.new(0,0,0,0), diag); header.ZIndex=61
+	Lb("🛠️  Diagnostics", UDim2.new(1,-50,1,0), UDim2.new(0,12,0,0), T.orange, 12, Enum.Font.GothamBold, header).ZIndex=62
+	local cBtn = Bt("✕", UDim2.new(0,24,0,24), UDim2.new(1,-30,0.5,-12), T.bg_dark, T.red, 10, header)
+	cBtn.ZIndex=62; mkC(5,cBtn)
 	cBtn.MouseButton1Click:Connect(function() pcall(function() diag:Destroy() end) end)
 
 	local scroll = Instance.new("ScrollingFrame")
-	scroll.Position=UDim2.new(0,16,0,56); scroll.Size=UDim2.new(1,-32,1,-116)
+	scroll.Position=UDim2.new(0,12,0,44); scroll.Size=UDim2.new(1,-24,1,-94)
 	scroll.BackgroundTransparency=1; scroll.BorderSizePixel=0
-	scroll.ScrollBarThickness=5; scroll.ScrollBarImageColor3=T.orange
+	scroll.ScrollBarThickness=4; scroll.ScrollBarImageColor3=T.orange
 	scroll.CanvasSize=UDim2.new(0,0,0,0); scroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
 	scroll.ZIndex=61; scroll.Parent=diag
-	do local l = Instance.new("UIListLayout"); l.SortOrder=Enum.SortOrder.LayoutOrder; l.Padding=UDim.new(0,6); l.Parent=scroll end
+	do local l = Instance.new("UIListLayout"); l.SortOrder=Enum.SortOrder.LayoutOrder; l.Padding=UDim.new(0,5); l.Parent=scroll end
 
 	local function addRow(k, v, color)
-		local row = Fr(T.bg_card, UDim2.new(1,-8,0,36), UDim2.new(0,4,0,0), scroll, 6)
+		local row = Fr(T.bg_card, UDim2.new(1,-6,0,28), UDim2.new(0,2,0,0), scroll, 5)
 		row.LayoutOrder = #scroll:GetChildren()
-		Lb(k, UDim2.new(0.42,0,1,0), UDim2.new(0,12,0,0), T.text_muted, 11, Enum.Font.Gotham, row)
-		Lb(v, UDim2.new(0.58,-20,1,0), UDim2.new(0.42,10,0,0), color or T.text, 11, Enum.Font.GothamMedium, row)
+		Lb(k, UDim2.new(0.42,0,1,0), UDim2.new(0,8,0,0), T.text_muted, 9, Enum.Font.Gotham, row)
+		Lb(v, UDim2.new(0.58,-16,1,0), UDim2.new(0.42,8,0,0), color or T.text, 9, Enum.Font.GothamMedium, row)
 	end
 
 	local function refresh()
@@ -1294,54 +1139,50 @@ local function showDiagnostics()
 		addRow("Memory", getMemory().."MB", T.text)
 		addRow("Uptime", fmtUptime(tick()-startTick), T.text_sec)
 		addRow("Players", tostring(#Players:GetPlayers()), T.text_sec)
-		addRow("Connections", tostring(#ConnPool.conns), T.text_sec)
-		addRow("Logger Buffer", tostring(#Logger.buffer), T.text_sec)
-		addRow("URL Cache", tostring((function() local c=0; for k in pairs((getgenv and getgenv()) or _G) do if type(k)=="string" and k:sub(1,16)=="_ReigaXHub_cache_" then c=c+1 end end return c end)()), T.text_sec)
+		addRow("Log Buffer", tostring(#Logger.buffer), T.text_sec)
+		local cacheCount = 0
+		for k in pairs((getgenv and getgenv()) or _G) do
+			if type(k)=="string" and k:sub(1,16)=="_ReigaXHub_cache_" then cacheCount=cacheCount+1 end
+		end
+		addRow("URL Cache", tostring(cacheCount), T.text_sec)
 
-		-- Feature list
-		local featureHeader = Lb("AVAILABLE FEATURES", UDim2.new(1,-8,0,18), UDim2.new(0,4,0,0), T.orange, 10, Enum.Font.GothamBold, scroll)
-		featureHeader.LayoutOrder = #scroll:GetChildren()
-
+		local fh = Lb("FEATURES", UDim2.new(1,-6,0,16), UDim2.new(0,2,0,0), T.orange, 9, Enum.Font.GothamBold, scroll)
+		fh.LayoutOrder = #scroll:GetChildren()
 		for feature, has in pairs(Exec.features) do
 			if has then
-				local row = Fr(T.bg_card, UDim2.new(1,-8,0,28), UDim2.new(0,4,0,0), scroll, 6)
+				local row = Fr(T.bg_card, UDim2.new(1,-6,0,24), UDim2.new(0,2,0,0), scroll, 5)
 				row.LayoutOrder = #scroll:GetChildren()
-				Lb("✓", UDim2.new(0,20,1,0), UDim2.new(0,10,0,0), T.green, 12, Enum.Font.GothamBold, row)
-				Lb(feature, UDim2.new(1,-40,1,0), UDim2.new(0,32,0,0), T.text_sec, 11, Enum.Font.Code, row)
+				Lb("✓", UDim2.new(0,16,1,0), UDim2.new(0,6,0,0), T.green, 10, Enum.Font.GothamBold, row)
+				Lb(feature, UDim2.new(1,-30,1,0), UDim2.new(0,24,0,0), T.text_sec, 9, Enum.Font.Code, row)
 			end
 		end
 	end
 	refresh()
 
-	local refreshBtn = Bt("⟳  Refresh", UDim2.new(0,120,0,36), UDim2.new(0,0,1,-50), T.bg_card, T.orange, 11, diag)
-	refreshBtn.ZIndex=62; mkC(8,refreshBtn)
+	local refreshBtn = Bt("⟳ Refresh", UDim2.new(0,90,0,30), UDim2.new(0,0,1,-38), T.bg_card, T.orange, 10, diag)
+	refreshBtn.ZIndex=62; mkC(6,refreshBtn)
 	refreshBtn.MouseButton1Click:Connect(refresh)
 
-	local copyBtn = Bt("📋  Copy Logs", UDim2.new(0,140,0,36), UDim2.new(0,128,1,-50), T.bg_card, T.accent, 11, diag)
-	copyBtn.ZIndex=62; mkC(8,copyBtn)
+	local copyBtn = Bt("📋 Logs", UDim2.new(0,100,0,30), UDim2.new(0,96,1,-38), T.bg_card, T.accent, 10, diag)
+	copyBtn.ZIndex=62; mkC(6,copyBtn)
 	copyBtn.MouseButton1Click:Connect(function()
 		Fallback.clipboard(Logger.export())
-		showToast("Diagnostics", "Logs copied to clipboard", "success")
+		showToast("Diagnostics", "Logs copied", "success")
 	end)
 end
-
 diagBtn.MouseButton1Click:Connect(showDiagnostics)
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SECTION 13: BOOT
--- ═══════════════════════════════════════════════════════════════════════════
-
+-- ═══ BOOT ═══
 refreshTools()
 
 print("╔═══════════════════════════════════════════╗")
 print("║   ReigaX Universal Hub v"..CONFIG.VERSION.."               ║")
 print("╚═══════════════════════════════════════════╝")
 print("  Executor: "..Exec.name.." ("..Exec.count().." features)")
-print("  Tools: URL-only mode ("..#getAllTools().." configured)")
-print("  Live stats: FPS • Ping • Memory • Uptime • Players")
-print("  Click 📡 floating button to open")
-print("═══════════════════════════════════════════════")
+print("  Viewport: "..math.floor(vp.X).."x"..math.floor(vp.Y))
+print("  UI Scale: "..string.format("%.2f", fitScale))
+print("  Tools: "..#getAllTools().." configured (URL-only)")
 
 task.delay(0.5, function()
-	showToast("ReigaX Hub Ready", "v"..CONFIG.VERSION.." • Click 📡 to open", "success")
+	showToast("ReigaX Ready", "v"..CONFIG.VERSION.." • Click 📡", "success")
 end)
