@@ -1,6 +1,6 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- ReigaX Universal Hub v5.1 (FULL)
--- Dual Page (ReigaX | ScriptBlox) • 16:9 • Square Logo • Infinity Yield
+-- ReigaX Universal Hub v5.2 (FULL)
+-- Dual Page • 16:9 • Square Logo • Game Image Cards • Blue Theme
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local Players = game:GetService("Players")
@@ -10,13 +10,14 @@ local RunService = game:GetService("RunService")
 local Stats = game:GetService("Stats")
 local Workspace = game:GetService("Workspace")
 local HttpService = game:GetService("HttpService")
+local MarketplaceService = game:GetService("MarketplaceService")
 local LP = Players.LocalPlayer
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- CONFIG
 -- ═══════════════════════════════════════════════════════════════════════════
 local CONFIG = {
-	VERSION = "5.1",
+	VERSION = "5.2",
 	LOGO_IDS = {
 		"rbxassetid://136186573666",
 		"rbxassetid://91664293814404",
@@ -37,20 +38,20 @@ local CONFIG = {
 }
 
 local T = {
-	bg_dark=Color3.fromRGB(6,10,18), bg_main=Color3.fromRGB(10,15,25),
-	bg_panel=Color3.fromRGB(16,22,36), bg_card=Color3.fromRGB(20,28,45),
-	bg_card2=Color3.fromRGB(26,36,55), bg_hover=Color3.fromRGB(34,46,68),
-	bg_input=Color3.fromRGB(18,26,42), accent=Color3.fromRGB(0,205,255),
-	accent_dim=Color3.fromRGB(0,120,180), accent_glow=Color3.fromRGB(0,255,255),
-	purple=Color3.fromRGB(165,120,255), pink=Color3.fromRGB(255,100,180),
-	green=Color3.fromRGB(80,230,140), orange=Color3.fromRGB(255,155,60),
-	yellow=Color3.fromRGB(255,210,80), red=Color3.fromRGB(255,85,105),
-	red_dark=Color3.fromRGB(180,40,55),
-	text=Color3.fromRGB(235,242,255), text_sec=Color3.fromRGB(145,165,200),
-	text_muted=Color3.fromRGB(80,100,130), border=Color3.fromRGB(42,54,78),
-	border_bright=Color3.fromRGB(60,80,110),
+	bg_dark=Color3.fromRGB(3,10,30), bg_main=Color3.fromRGB(7,18,46),
+	bg_panel=Color3.fromRGB(11,28,64), bg_card=Color3.fromRGB(15,38,84),
+	bg_card2=Color3.fromRGB(22,54,112), bg_hover=Color3.fromRGB(32,76,148),
+	bg_input=Color3.fromRGB(10,28,66), accent=Color3.fromRGB(70,185,255),
+	accent_dim=Color3.fromRGB(25,105,215), accent_glow=Color3.fromRGB(170,235,255),
+	purple=Color3.fromRGB(140,150,255), pink=Color3.fromRGB(255,120,190),
+	green=Color3.fromRGB(70,235,200), orange=Color3.fromRGB(255,170,70),
+	yellow=Color3.fromRGB(255,215,90), red=Color3.fromRGB(255,95,115),
+	red_dark=Color3.fromRGB(175,40,70),
+	text=Color3.fromRGB(235,246,255), text_sec=Color3.fromRGB(150,195,240),
+	text_muted=Color3.fromRGB(85,130,185), border=Color3.fromRGB(40,85,150),
+	border_bright=Color3.fromRGB(70,120,190),
 }
-local GREEN_DARK = Color3.fromRGB(40,140,90)
+local GREEN_DARK = Color3.fromRGB(25,140,125)
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- FRAMEWORK
@@ -263,8 +264,8 @@ local function showLoading()
 	lsg.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
 	lsg.Parent=guiParent()
 
-	local bg = Fr(Color3.fromRGB(3,6,12), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), lsg)
-	gradient(bg, {Color3.fromRGB(3,6,12), Color3.fromRGB(10,15,25), Color3.fromRGB(3,6,12)}, 135)
+	local bg = Fr(Color3.fromRGB(2,8,24), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), lsg)
+	gradient(bg, {Color3.fromRGB(2,8,24), Color3.fromRGB(8,20,48), Color3.fromRGB(2,8,24)}, 135)
 
 	local vp = getViewport()
 	local cw = math.clamp(vp.X * 0.8, 300, 380)
@@ -273,7 +274,7 @@ local function showLoading()
 	local card = Fr(T.bg_main, UDim2.new(0,cw,0,ch), UDim2.new(0.5,-cw/2,0.5,-ch/2), lsg, 18)
 	card.ClipsDescendants=true
 	mkS(T.accent, 1.5, card).Transparency=0.4
-	gradient(card, {Color3.fromRGB(18,26,42), Color3.fromRGB(10,15,25), Color3.fromRGB(18,26,42)}, 45)
+	gradient(card, {Color3.fromRGB(14,36,80), Color3.fromRGB(8,20,48), Color3.fromRGB(14,36,80)}, 45)
 
 	Fr(T.accent, UDim2.new(1,-60,0,2), UDim2.new(0,30,0,0), card, 2).BackgroundTransparency=0.4
 
@@ -293,7 +294,7 @@ local function showLoading()
 
 	local msg = Lb("Booting...", UDim2.new(1,-30,0,20), UDim2.new(0,15,0,178), T.accent, 11, Enum.Font.GothamMedium, card, Enum.TextXAlignment.Center)
 
-	local barBg = Fr(Color3.fromRGB(14,20,34), UDim2.new(1,-60,0,6), UDim2.new(0,30,0,208), card, 3)
+	local barBg = Fr(Color3.fromRGB(8,22,52), UDim2.new(1,-60,0,6), UDim2.new(0,30,0,208), card, 3)
 	mkS(T.accent_dim, 1, barBg).Transparency=0.4
 	local bar = Fr(T.accent, UDim2.new(0,0,1,0), UDim2.new(0,0,0,0), barBg, 3)
 	gradient(bar, {T.accent_dim, T.accent, T.accent_glow}, 0)
@@ -382,7 +383,7 @@ local function showToast(title, message, kind)
 	Lb(tostring(title), UDim2.new(1,-52,0,16), UDim2.new(0,40,0,10), color, 10, Enum.Font.GothamBold, frame)
 	Lb(tostring(message), UDim2.new(1,-20,0,28), UDim2.new(0,10,0,30), T.text_sec, 9, Enum.Font.Gotham, frame, Enum.TextXAlignment.Left, true)
 
-	local progBg = Fr(Color3.fromRGB(10,15,22), UDim2.new(1,0,0,3), UDim2.new(0,0,1,-3), frame, 1)
+	local progBg = Fr(Color3.fromRGB(6,16,40), UDim2.new(1,0,0,3), UDim2.new(0,0,1,-3), frame, 1)
 	local prog = Fr(color, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), progBg, 1)
 
 	local entry = {frame=frame, w=w, h=h, dead=false}
@@ -666,7 +667,8 @@ ROOT.BorderSizePixel = 0
 ROOT.Visible = false
 ROOT.Parent = SG
 
-local WIN = Fr(T.bg_main, UDim2.new(0,DESIGN_W,0,DESIGN_H), UDim2.new(0,0,0,0), ROOT, 16)
+local WIN = Fr(Color3.new(1,1,1), UDim2.new(0,DESIGN_W,0,DESIGN_H), UDim2.new(0,0,0,0), ROOT, 16)
+gradient(WIN, {Color3.fromRGB(5,14,38), Color3.fromRGB(10,32,78), Color3.fromRGB(6,18,46)}, 135)
 WIN.ClipsDescendants = true
 mkS(T.accent_dim, 1.2, WIN).Transparency = 0.4
 
@@ -715,8 +717,8 @@ end)
 local TB = Fr(T.bg_panel, UDim2.new(1,0,0,BAR_H), UDim2.new(0,0,0,0), WIN)
 mkC(16, TB)
 Fr(T.bg_panel, UDim2.new(1,0,0,18), UDim2.new(0,0,1,-18), TB)
-gradient(TB, {Color3.fromRGB(24,32,50), T.bg_panel}, 90)
-Fr(T.accent, UDim2.new(1,-20,0,1), UDim2.new(0,10,1,-1), TB).BackgroundTransparency=0.4
+gradient(TB, {Color3.fromRGB(26,66,140), T.bg_panel}, 90)
+do local ln = Fr(Color3.new(1,1,1), UDim2.new(1,-20,0,2), UDim2.new(0,10,1,-2), TB); gradient(ln, {T.accent_dim, T.accent_glow, T.accent_dim}, 0) end
 
 local tbLogo = Fr(T.bg_card, UDim2.new(0,30,0,30), UDim2.new(0,10,0.5,-15), TB, 6)
 tbLogo.ClipsDescendants=true
@@ -745,14 +747,14 @@ end)
 
 local gearBtn = Bt("⚙", UDim2.new(0,26,0,26), UDim2.new(1,-92,0.5,-13), T.bg_card, T.text_sec, 12, TB); mkC(6,gearBtn)
 local minBtn = Bt("—", UDim2.new(0,26,0,26), UDim2.new(1,-63,0.5,-13), T.bg_card, T.text_sec, 12, TB); mkC(6,minBtn)
-local closeBtn = Bt("✕", UDim2.new(0,26,0,26), UDim2.new(1,-34,0.5,-13), Color3.fromRGB(150,45,52), Color3.new(1,1,1), 11, TB); mkC(6,closeBtn)
+local closeBtn = Bt("✕", UDim2.new(0,26,0,26), UDim2.new(1,-34,0.5,-13), Color3.fromRGB(170,50,80), Color3.new(1,1,1), 11, TB); mkC(6,closeBtn)
 
 for _, b in ipairs({gearBtn, minBtn}) do
 	hover(b, function() tw(b, 0.12, {BackgroundColor3=T.bg_hover, TextColor3=T.accent}) end,
 		function() tw(b, 0.12, {BackgroundColor3=T.bg_card, TextColor3=T.text_sec}) end)
 end
-hover(closeBtn, function() tw(closeBtn, 0.12, {BackgroundColor3=Color3.fromRGB(190,55,62)}) end,
-	function() tw(closeBtn, 0.12, {BackgroundColor3=Color3.fromRGB(150,45,52)}) end)
+hover(closeBtn, function() tw(closeBtn, 0.12, {BackgroundColor3=Color3.fromRGB(210,65,95)}) end,
+	function() tw(closeBtn, 0.12, {BackgroundColor3=Color3.fromRGB(170,50,80)}) end)
 
 -- Drag window
 local function isOverBtn(pos)
@@ -802,7 +804,7 @@ local function showCloseConfirm()
 	if confirmShowing then return end
 	confirmShowing=true
 
-	local backdrop = Fr(Color3.fromRGB(0,3,8), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), SG)
+	local backdrop = Fr(Color3.fromRGB(0,6,20), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), SG)
 	backdrop.BackgroundTransparency=1; backdrop.ZIndex=200; backdrop.Active=true
 	tw(backdrop, 0.25, {BackgroundTransparency=0.6})
 
@@ -839,7 +841,7 @@ closeBtn.MouseButton1Click:Connect(showCloseConfirm)
 
 -- Modal helper (dipakai Add Tool & Settings)
 local function openModal(titleTxt, w, h)
-	local backdrop = Fr(Color3.fromRGB(0,3,8), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), SG)
+	local backdrop = Fr(Color3.fromRGB(0,6,20), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), SG)
 	backdrop.BackgroundTransparency=1; backdrop.ZIndex=59; backdrop.Active=true
 	tw(backdrop, 0.25, {BackgroundTransparency=0.6})
 
@@ -1047,7 +1049,7 @@ local function setPage(name)
 	reigaXPage.Visible = rx
 	sbloxPage.Visible = not rx
 	tabReigaX.BackgroundColor3 = rx and T.accent or T.bg_card
-	tabReigaX.TextColor3 = rx and Color3.new(1,1,1) or T.text_sec
+	tabReigaX.TextColor3 = rx and T.bg_dark or T.text_sec
 	tabSblox.BackgroundColor3 = rx and T.bg_card or T.purple
 	tabSblox.TextColor3 = rx and T.text_sec or Color3.new(1,1,1)
 	sPage.Text = rx and "ReigaX" or "ScriptBlox"
@@ -1220,19 +1222,120 @@ end))
 -- ═══════════════════════════════════════════════════════════════════════════
 -- SCRIPTBLOX CARD
 -- ═══════════════════════════════════════════════════════════════════════════
+-- ═══════════════════════════════════════════════════════════════════════════
+-- GAMBAR GAME (background tiap card ScriptBlox)
+-- ═══════════════════════════════════════════════════════════════════════════
+Sblox.img = Sblox.img or {}
+
+-- Script universal / non-game: tanpa gambar
+local function hasGameImage(item)
+	if item.isUniversal then return false end
+	local g = item.game
+	if type(g) ~= "table" then return false end
+	if g.gameId ~= nil and tostring(g.gameId) ~= "" then return true end
+	return type(g.imageUrl) == "string" and g.imageUrl ~= ""
+end
+
+-- 1) icon game dari Roblox (MarketplaceService, tanpa file)
+-- 2) fallback: download gambar dari ScriptBlox -> writefile -> getcustomasset
+local function resolveGameImage(g)
+	local key = tostring(g.gameId or g.imageUrl)
+	local cached = Sblox.img[key]
+	if cached ~= nil then return cached or nil end
+
+	local result
+	local pid = tonumber(g.gameId)
+	if pid then
+		local ok, info = pcall(function() return MarketplaceService:GetProductInfo(pid) end)
+		if ok and type(info) == "table" then
+			local icon = tonumber(info.IconImageAssetId)
+			if icon and icon > 0 then result = "rbxassetid://"..tostring(icon) end
+		end
+	end
+
+	if not result and type(g.imageUrl) == "string" and g.imageUrl ~= "" and writefile and getcustomasset then
+		pcall(function()
+			local url = g.imageUrl
+			if url:sub(1,4) ~= "http" then
+				url = CONFIG.SBLOCK_PROXIES[1] .. (url:sub(1,1) == "/" and "" or "/") .. url
+			end
+			local ext = url:match("%.(%a+)[%?#]?[^/%.]*$")
+			ext = ext and ext:lower()
+			if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" then return end
+			local fname = "ReigaXHub_img_"..(key:gsub("%W", ""))..".".. ext
+			local exists = false
+			if isfile then exists = isfile(fname) end
+			if not exists then
+				local body = Fallback.http(url)
+				if type(body) ~= "string" or #body < 200 then return end
+				writefile(fname, body)
+			end
+			result = getcustomasset(fname)
+		end)
+	end
+
+	Sblox.img[key] = result or false
+	return result
+end
+
+-- Label dengan shadow tipis (biar kebaca di atas gambar)
+local function ShLb(txt, sz, pos, cl, fs, fnt, par, xa, wrap, z)
+	local sh = Lb(txt, sz, pos + UDim2.new(0,1,0,1), Color3.new(0,0,0), fs, fnt, par, xa, wrap)
+	sh.TextTransparency = 0.5; sh.ZIndex = z
+	local l = Lb(txt, sz, pos, cl, fs, fnt, par, xa, wrap)
+	l.TextStrokeTransparency = 0.8; l.TextStrokeColor3 = Color3.new(0,0,0); l.ZIndex = z + 1
+	return l
+end
+
 local function createSbloxCard(item, order)
 	local accent = item.verified and T.green or T.purple
+	local withImg = hasGameImage(item)
 
 	local card = Fr(T.bg_card, UDim2.new(0,0,0,0), UDim2.new(0,0,0,0), sbGrid, 8)
 	card.LayoutOrder=order
 	card.ClipsDescendants=true
-	card.BackgroundTransparency=0.05
-	mkS(accent, 1, card).Transparency=0.55
+	mkS(accent, 1, card).Transparency=0.45
 	gradient(card, {T.bg_card, T.bg_card2}, 135)
-	Fr(accent, UDim2.new(0,2,1,-10), UDim2.new(0,2,0,5), card, 1)
+
+	-- background gambar game + overlay gelap biar teks kebaca
+	local bg, overlay
+	if withImg then
+		bg = Img(nil, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), card, Enum.ScaleType.Crop)
+		bg.ZIndex = 1; bg.ImageTransparency = 1; bg.Visible = false
+		mkC(8, bg)
+		overlay = Fr(Color3.fromRGB(2,8,26), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), card, 8)
+		overlay.ZIndex = 2; overlay.Visible = false
+		local og = Instance.new("UIGradient")
+		og.Rotation = 90
+		og.Transparency = NumberSequence.new({
+			NumberSequenceKeypoint.new(0, 0.55),
+			NumberSequenceKeypoint.new(0.45, 0.35),
+			NumberSequenceKeypoint.new(1, 0.08),
+		})
+		og.Parent = overlay
+
+		task.spawn(function()
+			task.wait(((order - 1) % 15) * 0.06)
+			local asset = resolveGameImage(item.game)
+			if not asset or not bg.Parent then return end
+			bg.Image = asset
+			bg.Visible = true
+			local t0 = tick()
+			while bg.Parent and not bg.IsLoaded and tick() - t0 < 4 do task.wait(0.1) end
+			if bg.Parent and bg.IsLoaded then
+				overlay.Visible = true
+				tw(bg, 0.4, {ImageTransparency=0.05})
+			else
+				bg.Visible = false
+			end
+		end)
+	end
+
+	local bar = Fr(accent, UDim2.new(0,2,1,-10), UDim2.new(0,2,0,5), card, 1)
+	bar.ZIndex = 3
 
 	local badgeRow = Fr(T.bg_card, UDim2.new(1,-12,0,16), UDim2.new(0,8,0,6), card)
-	badgeRow.BackgroundTransparency=1
+	badgeRow.BackgroundTransparency=1; badgeRow.ZIndex = 3
 	local bx = 0
 	local function badge(txt, col)
 		Lb(txt, UDim2.new(0,14,1,0), UDim2.new(0,bx,0,0), col, 10, Enum.Font.GothamBold, badgeRow, Enum.TextXAlignment.Center)
@@ -1244,29 +1347,40 @@ local function createSbloxCard(item, order)
 
 	local views = tonumber(item.views) or 0
 	local viewsTxt = views >= 1000 and string.format("%.1fk", views/1000) or tostring(views)
-	Lb("👁 "..viewsTxt, UDim2.new(0,56,1,0), UDim2.new(1,-62,0,0), T.text_muted, 7, Enum.Font.Gotham, badgeRow, Enum.TextXAlignment.Right)
+	local vl = Lb("👁 "..viewsTxt, UDim2.new(0,56,1,0), UDim2.new(1,-62,0,0), T.accent_glow, 7, Enum.Font.GothamBold, badgeRow, Enum.TextXAlignment.Right)
+	vl.TextStrokeTransparency = 0.8
 
 	local title = tostring(item.title or "Untitled")
 	if #title > 32 then title = title:sub(1,32).."..." end
-	Lb(title, UDim2.new(1,-14,0,28), UDim2.new(0,8,0,24), T.text, 9, Enum.Font.GothamBold, card, Enum.TextXAlignment.Left, true)
+	ShLb(title, UDim2.new(1,-14,0,28), UDim2.new(0,8,0,24), T.text, 9, Enum.Font.GothamBold, card, Enum.TextXAlignment.Left, true, 3)
 
-	local gameName = (type(item.game) == "table" and item.game.name) or "Unknown Game"
-	if #gameName > 24 then gameName = gameName:sub(1,24).."..." end
-	Lb("🎮 "..gameName, UDim2.new(1,-14,0,14), UDim2.new(0,8,0,56), T.text_sec, 7, Enum.Font.Gotham, card)
+	local gameName
+	if item.isUniversal then
+		gameName = "🌐 Universal"
+	else
+		gameName = "🎮 "..tostring((type(item.game) == "table" and item.game.name) or "Unknown Game")
+	end
+	if #gameName > 26 then gameName = gameName:sub(1,26).."..." end
+	ShLb(gameName, UDim2.new(1,-14,0,14), UDim2.new(0,8,0,56), T.accent_glow, 7, Enum.Font.GothamBold, card, Enum.TextXAlignment.Left, false, 3)
 
 	local launchB = Bt("▶ Launch", UDim2.new(0.55,-9,0,22), UDim2.new(0,6,1,-28), T.green, Color3.new(1,1,1), 8, card)
-	launchB.BackgroundTransparency=0.15
+	launchB.BackgroundTransparency=0.1; launchB.ZIndex = 5
 	mkC(4, launchB); gradient(launchB, {T.green, GREEN_DARK}, 90)
 
 	local closeB = Bt("✕ Close", UDim2.new(0.45,-9,0,22), UDim2.new(0.55,3,1,-28), T.red, Color3.new(1,1,1), 8, card)
-	closeB.BackgroundTransparency=0.15
+	closeB.BackgroundTransparency=0.1; closeB.ZIndex = 5
 	mkC(4, closeB); gradient(closeB, {T.red, T.red_dark}, 90)
 
-	hover(card, function() tw(card, 0.15, {BackgroundColor3=T.bg_hover}) end,
-		function() tw(card, 0.15, {BackgroundColor3=T.bg_card}) end)
+	hover(card, function()
+		tw(card, 0.15, {BackgroundColor3=T.bg_hover})
+		if bg then tw(bg, 0.15, {ImageTransparency=0}) end
+	end, function()
+		tw(card, 0.15, {BackgroundColor3=T.bg_card})
+		if bg and bg.IsLoaded then tw(bg, 0.15, {ImageTransparency=0.05}) end
+	end)
 	for _, b in ipairs({launchB, closeB}) do
 		hover(b, function() tw(b, 0.12, {BackgroundTransparency=0}) end,
-			function() tw(b, 0.12, {BackgroundTransparency=0.15}) end)
+			function() tw(b, 0.12, {BackgroundTransparency=0.1}) end)
 	end
 
 	local trackingId = "sblox_"..tostring(item.slug or item._id or ("idx_"..order))
@@ -1506,7 +1620,7 @@ local function showSettings()
 		URL.clear_cache(); showToast("Settings", "URL cache cleared", "success")
 	end)
 	actionRow("ScriptBlox cache", "Clear", T.orange, function()
-		Sblox.cache = {}; showToast("Settings", "ScriptBlox cache cleared", "success")
+		Sblox.cache = {}; Sblox.img = {}; showToast("Settings", "ScriptBlox cache cleared", "success")
 	end)
 
 	section("CUSTOM TOOLS")
