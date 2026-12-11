@@ -1190,12 +1190,12 @@ do
 	end
 
 	local toolbar = makeRow(6, 30)
-	local snipBar = makeRow(40, 26)
+	
 
 	-- Editor
-	local ED_TOP = 74
+	local ED_TOP = 44
 	local editorFrame = Fr(T.bg_input, UDim2.new(1,-20,0.5,-ED_TOP), UDim2.new(0,10,0,ED_TOP), executePage, 8)
-	mkS(T.border, 1, editorFrame).Transparency = 0.4
+	mkS(T.border, 1, editorFrame).Transparency = 0
 
 	local edScroll = Instance.new("ScrollingFrame")
 	edScroll.Size = UDim2.new(1,0,1,0); edScroll.BackgroundTransparency = 1; edScroll.BorderSizePixel = 0
@@ -1244,7 +1244,7 @@ do
 
 	-- Console output
 	local conFrame = Fr(T.bg_input, UDim2.new(1,-20,0.5,-12), UDim2.new(0,10,0.5,6), executePage, 8)
-	mkS(T.border, 1, conFrame).Transparency = 0.4
+	mkS(T.border, 1, conFrame).Transparency = 0
 	Lb("🖥 Output", UDim2.new(1,-90,0,18), UDim2.new(0,8,0,2), T.accent, 9, Enum.Font.GothamBold, conFrame)
 	local conClr = Bt("Clear", UDim2.new(0,64,0,18), UDim2.new(1,-72,0,2), T.bg_card, T.text_sec, 8, conFrame)
 	mkC(4, conClr)
@@ -1266,7 +1266,7 @@ do
 		if #EX.logLines > 200 then table.remove(EX.logLines, 1) end
 		conText.Text = table.concat(EX.logLines, "\n")
 	end
-	conClr.MouseButton1Click:Connect(function() EX.logLines = {}; conText.Text = "" end)
+	conClr.MouseButton1Click:Connect(function() EX.logLines = {}; conText.Text = ""; showToast("Execute", "Output dibersihkan", "success") end)
 
 	-- Helper edit
 	local function pushHistory()
@@ -1286,10 +1286,10 @@ do
 		if src:match("^%s*$") then showToast("Execute", "Editor masih kosong", "warn"); return end
 		if not loadstring then showToast("Execute", "Executor tidak support loadstring", "error"); return end
 		local fn, err = loadstring(src)
-		if not fn then logOut("✗ Syntax error: "..tostring(err), SYN.err); return end
+		if not fn then logOut("✗ Syntax error: "..tostring(err), SYN.err); showToast("Execute", "Syntax error", "error"); return end
 
 		if EX.thread then pcall(task.cancel, EX.thread) end
-		logOut("▶ Running...", SYN.info)
+		logOut("▶ Running...", SYN.info); showToast("Execute", "Menjalankan script...", "info")
 
 		-- Env sementara: print masuk ke console hub, sisanya lewat getgenv/_G
 		local env = setmetatable({
@@ -1307,8 +1307,8 @@ do
 
 		EX.thread = task.spawn(function()
 			local ok, e = pcall(fn)
-			if ok then logOut("✓ Selesai", SYN.ok)
-			else logOut("✗ Runtime error: "..tostring(e), SYN.err) end
+			if ok then logOut("✓ Selesai", SYN.ok); showToast("Execute", "Script selesai dijalankan", "success")
+			else logOut("✗ Runtime error: "..tostring(e), SYN.err); showToast("Execute", "Runtime error", "error") end
 			EX.thread = nil
 		end)
 	end
@@ -1317,7 +1317,7 @@ do
 		if EX.thread then
 			pcall(task.cancel, EX.thread)
 			EX.thread = nil
-			logOut("■ Dihentikan", SYN.err)
+			logOut("■ Dihentikan", SYN.err); showToast("Execute", "Script dihentikan", "warn")
 		else
 			showToast("Execute", "Tidak ada script berjalan", "info")
 		end
@@ -1371,11 +1371,11 @@ do
 	rowBtn(toolbar, nxt(), "▶ Execute", 92, T.green, Color3.new(1,1,1), runCode)
 	rowBtn(toolbar, nxt(), "■ Stop", 60, T.red, Color3.new(1,1,1), stopCode)
 	rowBtn(toolbar, nxt(), "🧹 Clear", 64, T.orange, Color3.new(1,1,1), function()
-		pushHistory(); box.Text = ""
+		pushHistory(); box.Text = ""; showToast("Execute", "Editor dibersihkan", "success")
 	end)
 	rowBtn(toolbar, nxt(), "↶ Undo", 60, T.bg_card2, T.text, function()
 		local prev = table.remove(EX.history)
-		if prev then box.Text = prev else showToast("Execute", "Tidak ada history", "info") end
+		if prev then box.Text = prev; showToast("Execute", "Undo berhasil", "success") else showToast("Execute", "Tidak ada history", "info") end
 	end)
 	rowBtn(toolbar, nxt(), "📋 Copy", 60, T.accent_dim, Color3.new(1,1,1), function()
 		if setclipboard then setclipboard(box.Text); showToast("Execute", "Disalin ke clipboard", "success")
@@ -1395,24 +1395,6 @@ do
 	rowBtn(toolbar, nxt(), "⤒ Top", 52, T.bg_card2, T.text_sec, function()
 		edScroll.CanvasPosition = Vector2.new(0,0)
 	end)
-
-	-- Tombol snippet (insert template)
-	local SNIPS = {
-		{"getgenv", 'getgenv().MyValue = true\n'},
-		{"if", 'if true then\n\t\nend\n'},
-		{"while", 'while task.wait(0.5) do\n\tprint("loop")\nend\n'},
-		{"for", 'for i = 1, 10 do\n\tprint(i)\n\ttask.wait(0.1)\nend\n'},
-		{"function", 'local function myFunc(x)\n\treturn x\nend\n'},
-		{"pcall", 'local ok, err = pcall(function()\n\t\nend)\nif not ok then warn(err) end\n'},
-		{"print", 'print("Hello")\n'},
-		{"wait", 'task.wait(1)\n'},
-		{"LocalPlayer", 'local plr = game:GetService("Players").LocalPlayer\n'},
-		{"pairs", 'for k, v in pairs(t) do\n\tprint(k, v)\nend\n'},
-	}
-	ord = 0
-	for _, s in ipairs(SNIPS) do
-		rowBtn(snipBar, nxt(), s[1], 74, T.bg_card2, T.text_sec, function() insertText(s[2]) end)
-	end
 
 	refreshEditor()
 end
