@@ -915,10 +915,12 @@ local TAB_ROW = Fr(T.bg_panel, UDim2.new(1,0,0,34), UDim2.new(0,0,0,0), CONTENT)
 TAB_ROW.BackgroundTransparency = 1
 Fr(T.border, UDim2.new(1,-20,0,1), UDim2.new(0,10,1,-1), TAB_ROW).BackgroundTransparency = 0.5
 
-local tabReigaX = Bt("📡 ReigaX", UDim2.new(0.5,-12,1,-6), UDim2.new(0,8,0,4), T.bg_card, T.text_sec, 11, TAB_ROW)
+local tabReigaX = Bt("📡 ReigaX", UDim2.new(0.3333,-10,1,-6), UDim2.new(0,6,0,4), T.bg_card, T.text_sec, 10, TAB_ROW)
 mkC(6, tabReigaX)
-local tabSblox = Bt("🌐 ScriptBlox", UDim2.new(0.5,-12,1,-6), UDim2.new(0.5,4,0,4), T.bg_card, T.text_sec, 11, TAB_ROW)
+local tabSblox = Bt("🌐 ScriptBlox", UDim2.new(0.3333,-10,1,-6), UDim2.new(0.3333,2,0,4), T.bg_card, T.text_sec, 10, TAB_ROW)
 mkC(6, tabSblox)
+local tabExec = Bt("⌨ Execute", UDim2.new(0.3333,-10,1,-6), UDim2.new(0.6666,-2,0,4), T.bg_card, T.text_sec, 10, TAB_ROW)
+mkC(6, tabExec)
 
 local PAGE_AREA = Fr(T.bg_main, UDim2.new(1,0,1,-68), UDim2.new(0,0,0,34), CONTENT)
 PAGE_AREA.BackgroundTransparency=1
@@ -1096,26 +1098,359 @@ end)
 -- ═══════════════════════════════════════════════════════════════════════════
 -- PAGE SWITCHING
 -- ═══════════════════════════════════════════════════════════════════════════
+local executePage
+do
+	-- ═══════════════════════════════════════════════════════════════════════
+	-- PAGE: EXECUTE (code editor + output console)
+	-- ═══════════════════════════════════════════════════════════════════════
+	executePage = Fr(T.bg_main, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), PAGE_AREA)
+	executePage.BackgroundTransparency = 1
+	executePage.Visible = false
+
+	local EX = { KEY = "exec_saved", thread = nil, history = {}, lastCursor = 1, logLines = {} }
+
+	local SYN = {
+		kw="FF6AC1", builtin="70E0FF", str="A8FF8C", num="FFB86B",
+		com="5F7FA8", fn="82AAFF", plain="EBF6FF", ok="46EBC8", err="FF5F73", info="70E0FF",
+	}
+	local KW, BI = {}, {}
+	for w in ("and break do else elseif end false for function goto if in local nil not or repeat return then true until while"):gmatch("%a+") do KW[w] = true end
+	for w in ("game workspace script getgenv getrenv getreg getgc getconnections loadstring print warn error pcall xpcall pairs ipairs next type typeof tostring tonumber task tick wait spawn math string table Instance Enum Vector3 CFrame Color3 UDim2 Players"):gmatch("%S+") do BI[w] = true end
+
+	local function esc(s) return (s:gsub("&","&amp;"):gsub("<","&lt;"):gsub(">","&gt;")) end
+	local function span(text, col)
+		if col then return '<font color="#'..col..'">'..esc(text)..'</font>' end
+		return esc(text)
+	end
+
+	-- Tokenizer sederhana untuk syntax highlight Lua
+	local function highlight(src)
+		local out, i, n = {}, 1, #src
+		while i <= n do
+			local c = src:sub(i,i)
+			local tok, col
+			if src:sub(i,i+1) == "--" then
+				local eq = src:match("^%-%-%[(=*)%[", i)
+				if eq then
+					local _, ce = src:find("]"..eq.."]", i, true)
+					tok = src:sub(i, ce or n)
+				else
+					local nl = src:find("\n", i, true)
+					tok = src:sub(i, (nl or n+1) - 1)
+				end
+				col = SYN.com
+			elseif c == '"' or c == "'" then
+				local j = i + 1
+				while j <= n do
+					local d = src:sub(j,j)
+					if d == "\\" then j = j + 2
+					elseif d == c or d == "\n" then break
+					else j = j + 1 end
+				end
+				tok = src:sub(i, math.min(j, n)); col = SYN.str
+			elseif src:match("^%[(=*)%[", i) then
+				local eq = src:match("^%[(=*)%[", i)
+				local _, ce = src:find("]"..eq.."]", i, true)
+				tok = src:sub(i, ce or n); col = SYN.str
+			elseif c:match("%d") then
+				tok = src:match("^[%w%.]+", i); col = SYN.num
+			elseif c:match("[%a_]") then
+				tok = src:match("^[%w_]+", i)
+				local nxt = src:match("^%s*(.)", i + #tok)
+				if KW[tok] then col = SYN.kw
+				elseif BI[tok] then col = SYN.builtin
+				elseif nxt == "(" then col = SYN.fn end
+			else
+				tok = c
+			end
+			out[#out+1] = span(tok, col)
+			i = i + #tok
+		end
+		return table.concat(out)
+	end
+
+	-- Toolbar helpers
+	local function makeRow(y, h)
+		local sc = Instance.new("ScrollingFrame")
+		sc.Position = UDim2.new(0,10,0,y); sc.Size = UDim2.new(1,-20,0,h)
+		sc.BackgroundTransparency = 1; sc.BorderSizePixel = 0
+		sc.ScrollBarThickness = 0; sc.ScrollingDirection = Enum.ScrollingDirection.X
+		sc.AutomaticCanvasSize = Enum.AutomaticSize.X; sc.CanvasSize = UDim2.new(0,0,0,0)
+		sc.Parent = executePage
+		local l = Instance.new("UIListLayout")
+		l.FillDirection = Enum.FillDirection.Horizontal; l.SortOrder = Enum.SortOrder.LayoutOrder
+		l.Padding = UDim.new(0,4); l.Parent = sc
+		return sc
+	end
+	local function rowBtn(parent, order, txt, w, col, tc, cb)
+		local b = Bt(txt, UDim2.new(0,w,1,0), UDim2.new(0,0,0,0), col, tc or Color3.new(1,1,1), 9, parent)
+		b.LayoutOrder = order; mkC(5, b)
+		b.MouseButton1Click:Connect(cb)
+		return b
+	end
+
+	local toolbar = makeRow(6, 30)
+	local snipBar = makeRow(40, 26)
+
+	-- Editor
+	local ED_TOP = 74
+	local editorFrame = Fr(T.bg_input, UDim2.new(1,-20,0.5,-ED_TOP), UDim2.new(0,10,0,ED_TOP), executePage, 8)
+	mkS(T.border, 1, editorFrame).Transparency = 0.4
+
+	local edScroll = Instance.new("ScrollingFrame")
+	edScroll.Size = UDim2.new(1,0,1,0); edScroll.BackgroundTransparency = 1; edScroll.BorderSizePixel = 0
+	edScroll.ScrollBarThickness = 4; edScroll.ScrollBarImageColor3 = T.accent
+	edScroll.CanvasSize = UDim2.new(0,0,0,0); edScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	edScroll.Parent = editorFrame
+
+	local gutter = Lb("1", UDim2.new(0,28,0,20), UDim2.new(0,4,0,6), T.text_muted, 11, Enum.Font.Code, edScroll, Enum.TextXAlignment.Right)
+	gutter.TextYAlignment = Enum.TextYAlignment.Top
+
+	local hl = Lb("", UDim2.new(1,-40,0,20), UDim2.new(0,36,0,6), T.text, 11, Enum.Font.Code, edScroll)
+	hl.RichText = true; hl.TextYAlignment = Enum.TextYAlignment.Top
+	hl.TextWrapped = false; hl.TextTruncate = Enum.TextTruncate.None
+
+	-- TextBox transparan di atas label highlight (yang nerima input)
+	local box = Instance.new("TextBox")
+	box.Size = UDim2.new(1,-40,0,20); box.Position = UDim2.new(0,36,0,6)
+	box.BackgroundTransparency = 1; box.BorderSizePixel = 0
+	box.MultiLine = true; box.ClearTextOnFocus = false; box.TextWrapped = false
+	box.TextXAlignment = Enum.TextXAlignment.Left; box.TextYAlignment = Enum.TextYAlignment.Top
+	box.Font = Enum.Font.Code; box.TextSize = 11
+	box.TextColor3 = T.text; box.TextTransparency = 1; box.TextStrokeTransparency = 1
+	box.PlaceholderText = "-- tulis kode di sini..."; box.PlaceholderColor3 = T.text_muted
+	box.Text = ""; box.Parent = edScroll
+
+	local lastLines = 0
+	local function refreshEditor()
+		local src = box.Text
+		local _, nl = src:gsub("\n", "")
+		local lines = nl + 1
+		local h = math.max(lines * 14 + 12, 200)
+		box.Size = UDim2.new(1,-40,0,h); hl.Size = UDim2.new(1,-40,0,h)
+		hl.Text = highlight(src)
+		if lines ~= lastLines then
+			lastLines = lines
+			local nums = {}
+			for k = 1, lines do nums[k] = tostring(k) end
+			gutter.Text = table.concat(nums, "\n")
+		end
+		gutter.Size = UDim2.new(0,28,0,h)
+	end
+	box:GetPropertyChangedSignal("Text"):Connect(refreshEditor)
+	box:GetPropertyChangedSignal("CursorPosition"):Connect(function()
+		if box.CursorPosition > 0 then EX.lastCursor = box.CursorPosition end
+	end)
+
+	-- Console output
+	local conFrame = Fr(T.bg_input, UDim2.new(1,-20,0.5,-12), UDim2.new(0,10,0.5,6), executePage, 8)
+	mkS(T.border, 1, conFrame).Transparency = 0.4
+	Lb("🖥 Output", UDim2.new(1,-90,0,18), UDim2.new(0,8,0,2), T.accent, 9, Enum.Font.GothamBold, conFrame)
+	local conClr = Bt("Clear", UDim2.new(0,64,0,18), UDim2.new(1,-72,0,2), T.bg_card, T.text_sec, 8, conFrame)
+	mkC(4, conClr)
+
+	local conScroll = Instance.new("ScrollingFrame")
+	conScroll.Position = UDim2.new(0,6,0,22); conScroll.Size = UDim2.new(1,-12,1,-28)
+	conScroll.BackgroundTransparency = 1; conScroll.BorderSizePixel = 0
+	conScroll.ScrollBarThickness = 3; conScroll.ScrollBarImageColor3 = T.accent
+	conScroll.CanvasSize = UDim2.new(0,0,0,0); conScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+	conScroll.Parent = conFrame
+
+	local conText = Lb("", UDim2.new(1,-8,0,0), UDim2.new(0,4,0,0), T.text_sec, 9, Enum.Font.Code, conScroll)
+	conText.RichText = true; conText.TextWrapped = true; conText.TextTruncate = Enum.TextTruncate.None
+	conText.TextYAlignment = Enum.TextYAlignment.Top
+	conText.AutomaticSize = Enum.AutomaticSize.Y
+
+	local function logOut(msg, col)
+		table.insert(EX.logLines, span(msg, col or SYN.plain))
+		if #EX.logLines > 200 then table.remove(EX.logLines, 1) end
+		conText.Text = table.concat(EX.logLines, "\n")
+	end
+	conClr.MouseButton1Click:Connect(function() EX.logLines = {}; conText.Text = "" end)
+
+	-- Helper edit
+	local function pushHistory()
+		table.insert(EX.history, box.Text)
+		if #EX.history > 60 then table.remove(EX.history, 1) end
+	end
+	local function insertText(s)
+		pushHistory()
+		local pos = math.clamp(EX.lastCursor, 1, #box.Text + 1)
+		box.Text = box.Text:sub(1, pos-1) .. s .. box.Text:sub(pos)
+		EX.lastCursor = pos + #s
+	end
+
+	-- Run / Stop
+	local function runCode()
+		local src = box.Text
+		if src:match("^%s*$") then showToast("Execute", "Editor masih kosong", "warn"); return end
+		if not loadstring then showToast("Execute", "Executor tidak support loadstring", "error"); return end
+		local fn, err = loadstring(src)
+		if not fn then logOut("✗ Syntax error: "..tostring(err), SYN.err); return end
+
+		if EX.thread then pcall(task.cancel, EX.thread) end
+		logOut("▶ Running...", SYN.info)
+
+		-- Env sementara: print masuk ke console hub, sisanya lewat getgenv/_G
+		local env = setmetatable({
+			print = function(...)
+				local t = {}
+				for i = 1, select("#", ...) do t[i] = tostring((select(i, ...))) end
+				logOut(table.concat(t, " "), SYN.plain)
+			end,
+		}, { __index = function(_, k)
+			local v = genv()[k]
+			if v == nil then v = _G[k] end
+			return v
+		end })
+		if setfenv then pcall(setfenv, fn, env) end
+
+		EX.thread = task.spawn(function()
+			local ok, e = pcall(fn)
+			if ok then logOut("✓ Selesai", SYN.ok)
+			else logOut("✗ Runtime error: "..tostring(e), SYN.err) end
+			EX.thread = nil
+		end)
+	end
+
+	local function stopCode()
+		if EX.thread then
+			pcall(task.cancel, EX.thread)
+			EX.thread = nil
+			logOut("■ Dihentikan", SYN.err)
+		else
+			showToast("Execute", "Tidak ada script berjalan", "info")
+		end
+	end
+
+	-- Save / Load snippet
+	local function savedList() return State.get(EX.KEY, {}) end
+	local openLoad
+	openLoad = function()
+		local vp = getViewport()
+		local modal, closeModal = openModal("📂 Saved Snippets", math.min(380, vp.X*0.85), math.min(300, vp.Y*0.7))
+		local sc = Instance.new("ScrollingFrame")
+		sc.Position = UDim2.new(0,10,0,38); sc.Size = UDim2.new(1,-20,1,-48)
+		sc.BackgroundTransparency = 1; sc.BorderSizePixel = 0
+		sc.ScrollBarThickness = 4; sc.ScrollBarImageColor3 = T.accent
+		sc.CanvasSize = UDim2.new(0,0,0,0); sc.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		sc.Parent = modal
+		local l = Instance.new("UIListLayout"); l.SortOrder = Enum.SortOrder.LayoutOrder; l.Padding = UDim.new(0,6); l.Parent = sc
+
+		local list = savedList()
+		if #list == 0 then
+			Lb("Belum ada snippet tersimpan", UDim2.new(1,0,0,30), UDim2.new(0,0,0,10), T.text_muted, 9, Enum.Font.Gotham, sc, Enum.TextXAlignment.Center)
+			return
+		end
+		for idx, item in ipairs(list) do
+			local r = Fr(T.bg_card, UDim2.new(1,-6,0,34), UDim2.new(0,0,0,0), sc, 6)
+			r.LayoutOrder = idx
+			Lb(item.name, UDim2.new(1,-150,1,0), UDim2.new(0,10,0,0), T.text, 10, Enum.Font.GothamBold, r)
+			local ld = Bt("Load", UDim2.new(0,56,0,22), UDim2.new(1,-120,0.5,-11), T.accent, Color3.new(1,1,1), 9, r)
+			mkC(4, ld)
+			ld.MouseButton1Click:Connect(function()
+				pushHistory(); box.Text = item.code
+				showToast("Execute", "Loaded: "..item.name, "success")
+				closeModal()
+			end)
+			local dl = Bt("🗑", UDim2.new(0,44,0,22), UDim2.new(1,-56,0.5,-11), T.red, Color3.new(1,1,1), 9, r)
+			mkC(4, dl)
+			dl.MouseButton1Click:Connect(function()
+				local cur = savedList()
+				table.remove(cur, idx)
+				State.set(EX.KEY, cur)
+				closeModal()
+				openLoad()
+			end)
+		end
+	end
+
+	-- Tombol toolbar
+	local ord = 0
+	local function nxt() ord = ord + 1; return ord end
+	rowBtn(toolbar, nxt(), "▶ Execute", 92, T.green, Color3.new(1,1,1), runCode)
+	rowBtn(toolbar, nxt(), "■ Stop", 60, T.red, Color3.new(1,1,1), stopCode)
+	rowBtn(toolbar, nxt(), "🧹 Clear", 64, T.orange, Color3.new(1,1,1), function()
+		pushHistory(); box.Text = ""
+	end)
+	rowBtn(toolbar, nxt(), "↶ Undo", 60, T.bg_card2, T.text, function()
+		local prev = table.remove(EX.history)
+		if prev then box.Text = prev else showToast("Execute", "Tidak ada history", "info") end
+	end)
+	rowBtn(toolbar, nxt(), "📋 Copy", 60, T.accent_dim, Color3.new(1,1,1), function()
+		if setclipboard then setclipboard(box.Text); showToast("Execute", "Disalin ke clipboard", "success")
+		else showToast("Execute", "setclipboard tidak didukung", "error") end
+	end)
+	rowBtn(toolbar, nxt(), "📥 Paste", 60, T.accent_dim, Color3.new(1,1,1), function()
+		local c = getclipboard and getclipboard()
+		if type(c) == "string" then insertText(c) else showToast("Execute", "Clipboard kosong / tidak didukung", "error") end
+	end)
+	rowBtn(toolbar, nxt(), "💾 Save", 60, GREEN_DARK, Color3.new(1,1,1), function()
+		local list = savedList()
+		table.insert(list, { name = "Snippet "..(#list+1), code = box.Text })
+		State.set(EX.KEY, list)
+		showToast("Execute", "Tersimpan: Snippet "..#list, "success")
+	end)
+	rowBtn(toolbar, nxt(), "📂 Load", 60, T.purple, Color3.new(1,1,1), openLoad)
+	rowBtn(toolbar, nxt(), "⤒ Top", 52, T.bg_card2, T.text_sec, function()
+		edScroll.CanvasPosition = Vector2.new(0,0)
+	end)
+
+	-- Tombol snippet (insert template)
+	local SNIPS = {
+		{"getgenv", 'getgenv().MyValue = true\n'},
+		{"if", 'if true then\n\t\nend\n'},
+		{"while", 'while task.wait(0.5) do\n\tprint("loop")\nend\n'},
+		{"for", 'for i = 1, 10 do\n\tprint(i)\n\ttask.wait(0.1)\nend\n'},
+		{"function", 'local function myFunc(x)\n\treturn x\nend\n'},
+		{"pcall", 'local ok, err = pcall(function()\n\t\nend)\nif not ok then warn(err) end\n'},
+		{"print", 'print("Hello")\n'},
+		{"wait", 'task.wait(1)\n'},
+		{"LocalPlayer", 'local plr = game:GetService("Players").LocalPlayer\n'},
+		{"pairs", 'for k, v in pairs(t) do\n\tprint(k, v)\nend\n'},
+	}
+	ord = 0
+	for _, s in ipairs(SNIPS) do
+		rowBtn(snipBar, nxt(), s[1], 74, T.bg_card2, T.text_sec, function() insertText(s[2]) end)
+	end
+
+	refreshEditor()
+end
+
+
 local currentPage
+local ORDER = {"reigaX", "sblox", "exec"}
+local PAGES = {reigaX = reigaXPage, sblox = sbloxPage, exec = executePage}
+local TABS = {reigaX = tabReigaX, sblox = tabSblox, exec = tabExec}
+local TAB_ACTIVE = {reigaX = T.accent, sblox = T.purple, exec = T.green}
+local PAGE_TITLE = {reigaX = "ReigaX", sblox = "ScriptBlox", exec = "Execute"}
+
+local function idxOf(n) for i, v in ipairs(ORDER) do if v == n then return i end end return 1 end
+
 local function setPage(name)
 	if currentPage == name then return end
 	local first = currentPage == nil
+	local dir = first and 0 or (idxOf(name) > idxOf(currentPage) and 1 or -1)
 	currentPage = name
-	local rx = name == "reigaX"
-	local shown = rx and reigaXPage or sbloxPage
-	local hidden = rx and sbloxPage or reigaXPage
-	hidden.Visible = false
+	for k, p in pairs(PAGES) do if k ~= name then p.Visible = false end end
+	local shown = PAGES[name]
 	shown.Visible = true
-	if not first then
-		shown.Position = UDim2.new(0, rx and -34 or 34, 0, 0)
+	if dir ~= 0 then
+		shown.Position = UDim2.new(0, dir*34, 0, 0)
 		tw(shown, 0.35, {Position = UDim2.new(0,0,0,0)}, Enum.EasingStyle.Quint)
 	end
-	tw(tabReigaX, 0.25, {BackgroundColor3 = rx and T.accent or T.bg_card, TextColor3 = rx and T.bg_dark or T.text_sec})
-	tw(tabSblox, 0.25, {BackgroundColor3 = rx and T.bg_card or T.purple, TextColor3 = rx and T.text_sec or Color3.new(1,1,1)})
-	sPage.Text = rx and "ReigaX" or "ScriptBlox"
+	for k, b in pairs(TABS) do
+		local on = k == name
+		tw(b, 0.25, {
+			BackgroundColor3 = on and TAB_ACTIVE[k] or T.bg_card,
+			TextColor3 = on and (k == "reigaX" and T.bg_dark or Color3.new(1,1,1)) or T.text_sec,
+		})
+	end
+	sPage.Text = PAGE_TITLE[name]
 end
 tabReigaX.MouseButton1Click:Connect(function() setPage("reigaX") end)
 tabSblox.MouseButton1Click:Connect(function() setPage("sblox") end)
+tabExec.MouseButton1Click:Connect(function() setPage("exec") end)
 
 -- ═══════════════════════════════════════════════════════════════════════════
 -- SHARED: launch/close logic untuk card
@@ -1467,17 +1802,10 @@ local function createSbloxCard(item, order)
 	local imgAsset = hasGameImage(item) and Sblox.img[imgKey(item.game)] or nil
 	if imgAsset then
 		bg = Img(imgAsset, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), card, Enum.ScaleType.Crop)
-		bg.ZIndex = 1; bg.ImageTransparency = 0.05
+		bg.ZIndex = 1; bg.ImageTransparency = 0
 		local overlay = Fr(Color3.fromRGB(2,8,26), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), card)
 		overlay.ZIndex = 2
-		local og = Instance.new("UIGradient")
-		og.Rotation = 90
-		og.Transparency = NumberSequence.new({
-			NumberSequenceKeypoint.new(0, 0.55),
-			NumberSequenceKeypoint.new(0.45, 0.35),
-			NumberSequenceKeypoint.new(1, 0.08),
-		})
-		og.Parent = overlay
+		overlay.BackgroundTransparency = 0.8
 	end
 
 	local bar = Fr(accent, UDim2.new(0,2,1,-10), UDim2.new(0,2,0,5), card, 1)
