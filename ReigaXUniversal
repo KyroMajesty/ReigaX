@@ -1,5 +1,5 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- ReigaX Universal Hub v3.4 — Clean UI (No Footer)
+-- ReigaX Universal Hub v3.5 — Clean Status Bar
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local Players = game:GetService("Players")
@@ -11,7 +11,7 @@ local Workspace = game:GetService("Workspace")
 local LP = Players.LocalPlayer
 
 local CONFIG = {
-	VERSION = "3.4",
+	VERSION = "3.5",
 	LOGO_IDS = {
 		"rbxassetid://136186573666",
 		"rbxassetid://91664293814404",
@@ -46,16 +46,14 @@ local T = {
 	code=Color3.fromRGB(150,225,180),
 }
 
--- ═══ FRAMEWORK (compact) ═══
+-- FRAMEWORK
 local Logger = {buffer={}, max=300}
 function Logger.log(level, tag, msg)
 	local entry = {t=tick(), level=level, tag=tag, msg=tostring(msg),
 		full = "["..level.."]["..tag.."] "..tostring(msg)}
 	table.insert(Logger.buffer, entry)
 	if #Logger.buffer > Logger.max then table.remove(Logger.buffer, 1) end
-	if level == "WARN" or level == "ERROR" then
-		pcall(function() warn(entry.full) end)
-	end
+	if level == "WARN" or level == "ERROR" then pcall(function() warn(entry.full) end) end
 end
 function Logger.info(t,m) Logger.log("INFO",t,m) end
 function Logger.warn(t,m) Logger.log("WARN",t,m) end
@@ -105,25 +103,8 @@ function Exec.count()
 	return c
 end
 
-local Isolate = {budgets={}}
-function Isolate.track(tag)
-	local now = tick()
-	local b = Isolate.budgets[tag]
-	if not b then b = {count=0, reset=tick(), disabled=false}; Isolate.budgets[tag] = b end
-	if b.disabled then return true end
-	if now - b.reset > CONFIG.ERROR_WINDOW then b.count = 0; b.reset = now end
-	b.count = b.count + 1
-	if b.count >= CONFIG.ERROR_BUDGET then
-		b.disabled = true
-		Logger.warn("ISOLATE", "Auto-disable: "..tag)
-		return true
-	end
-	return false
-end
-
 local MemGuard = {counts={instances=0, connections=0, entries=0}}
 function MemGuard.add(c, n) MemGuard.counts[c] = (MemGuard.counts[c] or 0) + (n or 1) end
-function MemGuard.remove(c, n) MemGuard.counts[c] = math.max(0, (MemGuard.counts[c] or 0) - (n or 1)) end
 
 local ConnPool = {conns={}, by_tag={}}
 function ConnPool.track(conn, tag)
@@ -184,11 +165,7 @@ function Fallback.logo(img, ids, fallbackLbl)
 	local idx = 1
 	local function try()
 		if not img or not img.Parent then return end
-		if idx > #ids then
-			img.Visible = false
-			if fallbackLbl then fallbackLbl.Visible = true end
-			return
-		end
+		if idx > #ids then img.Visible = false; if fallbackLbl then fallbackLbl.Visible = true end; return end
 		img.Image = ids[idx]; img.Visible = true
 		task.delay(CONFIG.LOGO_TIMEOUT, function()
 			if not img or not img.Parent then return end
@@ -216,7 +193,7 @@ end
 Exec.detect()
 State.load()
 
--- ═══ UI HELPERS ═══
+-- UI HELPERS
 local function mkC(r,p) local c=Instance.new("UICorner");c.CornerRadius=UDim.new(0,r);c.Parent=p;return c end
 local function mkS(cl,th,p) local s=Instance.new("UIStroke");s.Color=cl;s.Thickness=th;s.Parent=p;return s end
 local function Fr(bg,sz,pos,par,cr)
@@ -283,7 +260,7 @@ local function getViewport()
 	return Vector2.new(1280, 720)
 end
 
--- ═══ LOADING ═══
+-- LOADING
 local function showLoading()
 	local lsg = Instance.new("ScreenGui")
 	lsg.Name="ReigaXHubLoading";lsg.ResetOnSpawn=false;lsg.DisplayOrder=999
@@ -342,8 +319,6 @@ local function showLoading()
 
 	local pct = Lb("0%", UDim2.new(0,36,0,14), UDim2.new(1,-46,0,206), T.accent, 9, Enum.Font.GothamBold, card, Enum.TextXAlignment.Right)
 
-	Lb("ReigaXCommunity", UDim2.new(1,0,0,14), UDim2.new(0,0,1,-24), T.text_muted, 8, Enum.Font.Gotham, card, Enum.TextXAlignment.Center)
-
 	local steps = {
 		{text="Detecting executor...", pct=0.14},
 		{text="Loading safety...", pct=0.32},
@@ -373,7 +348,7 @@ local function showLoading()
 end
 pcall(showLoading)
 
--- ═══ TOAST ═══
+-- TOAST
 local TOAST_SG = Instance.new("ScreenGui")
 TOAST_SG.Name="ReigaXHubToast";TOAST_SG.ResetOnSpawn=false;TOAST_SG.DisplayOrder=500
 TOAST_SG.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
@@ -413,7 +388,7 @@ local function showToast(title, message, kind)
 	end)
 end
 
--- ═══ URL LOADER ═══
+-- URL LOADER
 local URL = {enabled=true, max_size=500*1024}
 function URL.fetch(url, no_cache)
 	if not URL.enabled then return nil, "URL disabled" end
@@ -460,12 +435,12 @@ function URL.clear_cache()
 	end
 end
 
--- ═══ TOOLS DATA ═══
+-- DEFAULT TOOLS
 local DEFAULT_TOOLS = {
 	{id="detector", name="Remote Detector", desc="Spy game remotes", icon="📡", color="accent",
 		url="https://raw.githubusercontent.com/KyroMajesty/ReigaX/refs/heads/main/ReSpyRGX"},
 	{id="explorer", name="Instance Explorer", desc="Browse hierarchy", icon="🔍", color="purple",
-		url="https://raw.githubusercontent.com/KyroMajesty/ReigaX/refs/heads/main/ReSpyRGX"},
+		url="https://raw.githubusercontent.com/KyroMajesty/ReigaX/refs/heads/main/DexExplolerReigaX"},
 }
 local function loadCustomTools()
 	local g = (getgenv and getgenv()) or _G
@@ -484,7 +459,7 @@ local function getAllTools()
 	return all
 end
 
--- ═══ SCREEN GUI ═══
+-- SCREEN GUI
 local SG = Instance.new("ScreenGui")
 SG.Name="ReigaXHub";SG.ResetOnSpawn=false;SG.DisplayOrder=30
 SG.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
@@ -603,7 +578,7 @@ OB.MouseButton1Click:Connect(function()
 	if not obMoved then toggleHub() end
 end)
 
--- ═══ TITLE BAR (40px) — with gear icon ═══
+-- TITLE BAR
 local TB = Fr(T.bg_panel, UDim2.new(1,0,0,40), UDim2.new(0,0,0,0), WIN)
 mkC(16, TB)
 Fr(T.bg_panel, UDim2.new(1,0,0,16), UDim2.new(0,0,1,-16), TB)
@@ -637,7 +612,6 @@ task.spawn(function()
 	end
 end)
 
--- 3 buttons in title bar: gear, minimize, close
 local gearBtn = Bt("⚙", UDim2.new(0,22,0,22), UDim2.new(1,-82,0.5,-11), T.bg_card, T.text_sec, 11, TB); mkC(6,gearBtn)
 local minBtn = Bt("—", UDim2.new(0,22,0,22), UDim2.new(1,-56,0.5,-11), T.bg_card, T.text_sec, 11, TB); mkC(6,minBtn)
 local closeBtn = Bt("✕", UDim2.new(0,22,0,22), UDim2.new(1,-30,0.5,-11), Color3.fromRGB(150,45,52), Color3.new(1,1,1), 9, TB); mkC(6,closeBtn)
@@ -649,7 +623,6 @@ minBtn.MouseLeave:Connect(function() TweenService:Create(minBtn, TweenInfo.new(0
 closeBtn.MouseEnter:Connect(function() TweenService:Create(closeBtn, TweenInfo.new(0.12), {BackgroundColor3=Color3.fromRGB(190,55,62)}):Play() end)
 closeBtn.MouseLeave:Connect(function() TweenService:Create(closeBtn, TweenInfo.new(0.12), {BackgroundColor3=Color3.fromRGB(150,45,52)}):Play() end)
 
--- Drag
 local function isOverBtn(pos)
 	for _, b in ipairs({gearBtn, minBtn, closeBtn}) do
 		local ap,asz = b.AbsolutePosition, b.AbsoluteSize
@@ -736,7 +709,7 @@ local function showCloseConfirm()
 end
 closeBtn.MouseButton1Click:Connect(showCloseConfirm)
 
--- ═══ SEARCH BAR (WITH + BUTTON) — 32px ═══
+-- SEARCH
 local searchBox = Fr(T.bg_input, UDim2.new(1,-44,0,32), UDim2.new(0,8,0,6), CONTENT, 8)
 mkS(T.border, 1, searchBox).Transparency=0.5
 Lb("🔍", UDim2.new(0,20,1,0), UDim2.new(0,6,0,0), T.text_muted, 10, Enum.Font.GothamBold, searchBox, Enum.TextXAlignment.Center)
@@ -749,14 +722,13 @@ searchInput.PlaceholderText="Search or paste URL..."; searchInput.PlaceholderCol
 searchInput.Text=""; searchInput.ClearTextOnFocus=false; searchInput.BorderSizePixel=0
 searchInput.Parent=searchBox
 
--- + button for add URL
 local addURLBtn = Bt("+", UDim2.new(0,30,0,32), UDim2.new(1,-38,0,6), T.accent, Color3.new(1,1,1), 16, CONTENT)
 mkC(8,addURLBtn); gradient(addURLBtn, {T.accent, T.accent_dim}, 90)
 mkS(T.accent, 1, addURLBtn).Transparency=0.3
 addURLBtn.MouseEnter:Connect(function() TweenService:Create(addURLBtn, TweenInfo.new(0.15), {BackgroundTransparency=0}):Play() end)
 addURLBtn.MouseLeave:Connect(function() TweenService:Create(addURLBtn, TweenInfo.new(0.15), {BackgroundTransparency=0.2}):Play() end)
 
--- ═══ CARDS GRID — bigger area (from y=44 to H-40) ═══
+-- CARDS GRID
 local gridScroll = Instance.new("ScrollingFrame")
 gridScroll.Position=UDim2.new(0,8,0,44); gridScroll.Size=UDim2.new(1,-16,1,-76)
 gridScroll.BackgroundTransparency=1; gridScroll.BorderSizePixel=0
@@ -771,7 +743,7 @@ do
 	gl.Parent=gridScroll
 end
 
--- ═══ STATUS BAR (BOTTOM) — 32px ═══
+-- STATUS BAR (36px, tanpa "ReigaXCommunity")
 local STATUSBAR = Fr(T.bg_panel, UDim2.new(1,-16,0,32), UDim2.new(0,8,1,-38), CONTENT, 8)
 mkS(T.border, 1, STATUSBAR).Transparency=0.5
 gradient(STATUSBAR, {T.bg_panel, T.bg_dark}, 0)
@@ -779,23 +751,21 @@ gradient(STATUSBAR, {T.bg_panel, T.bg_dark}, 0)
 local function statSlot(icon, label, x, w)
 	local slot = Fr(T.bg_card, UDim2.new(0,w,1,-6), UDim2.new(0,x,0,3), STATUSBAR, 5)
 	slot.BackgroundTransparency=0.3
-	Lb(icon, UDim2.new(0,16,1,0), UDim2.new(0,3,0,0), T.accent, 9, Enum.Font.GothamBold, slot, Enum.TextXAlignment.Center)
-	Lb(label, UDim2.new(0,42,0,6), UDim2.new(0,20,0,2), T.text_muted, 6, Enum.Font.Gotham, slot)
-	local val = Lb("--", UDim2.new(0,60,0,12), UDim2.new(0,20,0,11), T.text, 8, Enum.Font.GothamBold, slot)
+	slot.ClipsDescendants = true
+	Lb(icon, UDim2.new(0,16,1,0), UDim2.new(0,2,0,0), T.accent, 9, Enum.Font.GothamBold, slot, Enum.TextXAlignment.Center)
+	Lb(label, UDim2.new(1,-20,0,6), UDim2.new(0,18,0,2), T.text_muted, 6, Enum.Font.Gotham, slot)
+	local val = Lb("--", UDim2.new(1,-20,0,12), UDim2.new(0,18,0,11), T.text, 8, Enum.Font.GothamBold, slot)
 	return val
 end
 
-local sExec = statSlot("⚡", "EXE", 3, 78)
-local sFPS = statSlot("🎯", "FPS", 84, 50)
-local sPing = statSlot("📡", "PING", 137, 55)
-local sMem = statSlot("💾", "MEM", 195, 55)
-local sTime = statSlot("⏱", "TIME", 253, 60)
-local sPlay = statSlot("👥", "PLY", 316, 58)
+local sExec = statSlot("⚡", "EXE", 2, 76)
+local sFPS = statSlot("🎯", "FPS", 82, 50)
+local sPing = statSlot("📡", "PING", 136, 54)
+local sMem = statSlot("💾", "MEM", 194, 54)
+local sTime = statSlot("⏱", "TIME", 252, 54)
+local sPlay = statSlot("👥", "PLY", 310, 52)
 
 sExec.Text = Exec.name
-
--- Branding text di kanan status bar (bukan button)
-local brandLbl = Lb("ReigaXCommunity", UDim2.new(0,100,1,0), UDim2.new(1,-100,0,0), T.text_muted, 7, Enum.Font.Gotham, STATUSBAR, Enum.TextXAlignment.Right)
 
 task.spawn(function()
 	while STATUSBAR.Parent do
@@ -817,7 +787,7 @@ task.spawn(function()
 	end
 end)
 
--- ═══ TOOL CARD ═══
+-- TOOL CARD
 local colorMap = {
 	accent=T.accent, purple=T.purple, pink=T.pink, green=T.green,
 	orange=T.orange, yellow=T.yellow, red=T.red,
@@ -941,7 +911,7 @@ searchInput:GetPropertyChangedSignal("Text"):Connect(function()
 	end)
 end)
 
--- ═══ ADD URL MODAL ═══
+-- ADD URL MODAL
 local function showAddURL()
 	local vp = getViewport()
 	local mw = math.min(400, vp.X * 0.85)
@@ -1002,7 +972,7 @@ local function showAddURL()
 end
 addURLBtn.MouseButton1Click:Connect(showAddURL)
 
--- ═══ SETTINGS MODAL ═══
+-- SETTINGS MODAL
 local function showSettings()
 	local vp = getViewport()
 	local mw = math.min(420, vp.X * 0.88)
@@ -1106,7 +1076,7 @@ local function showSettings()
 end
 gearBtn.MouseButton1Click:Connect(showSettings)
 
--- ═══ BOOT ═══
+-- BOOT
 pcall(refreshTools)
 
 print("╔═══════════════════════════════════════════╗")
