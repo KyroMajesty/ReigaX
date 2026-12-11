@@ -1,6 +1,6 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- ReigaX Explorer v1.6 — DEX-style instance browser
--- Responsive • Full properties • Script viewer • Read-only safe
+-- ReigaX Explorer v1.7 — Logo "M" (text-based)
+-- Read-only instance browser • Hyperion-safe
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local Players = game:GetService("Players")
@@ -8,12 +8,6 @@ local UIS = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
 local LP = Players.LocalPlayer
-
-local LOGO_IDS = {
-	"rbxassetid://136186573666",
-	"rbxassetid://91664293814404",
-	"rbxassetid://136186573666447",
-}
 
 local T = {
 	bg_main=Color3.fromRGB(13,15,21), bg_panel=Color3.fromRGB(19,22,31),
@@ -109,21 +103,6 @@ local function buildPath(inst)
 	pathCache[inst]=r;return r
 end
 
-local function setupLogo(img, fb)
-	local idx=1
-	local function try()
-		if not img or not img.Parent then return end
-		if idx>#LOGO_IDS then img.Visible=false;if fb then fb.Visible=true end;return end
-		img.Image=LOGO_IDS[idx];img.Visible=true
-		task.delay(0.8,function()
-			if not img or not img.Parent then return end
-			if not img.IsLoaded then idx=idx+1;try()
-			elseif fb then fb.Visible=false end
-		end)
-	end
-	try()
-end
-
 local function getSource(scr)
 	if not scr then return nil,"No script" end
 	local ok,src = pcall(function() return scr.Source end)
@@ -197,7 +176,7 @@ local function getViewport()
 	return Vector2.new(1280,720)
 end
 
--- LOADING
+-- ═══ LOADING (Logo "M") ═══
 local function showLoading()
 	local lsg = Instance.new("ScreenGui")
 	lsg.Name="ReigaXExplorerLoading";lsg.ResetOnSpawn=false;lsg.DisplayOrder=999
@@ -214,15 +193,12 @@ local function showLoading()
 	card.ClipsDescendants=true
 	mkS(T.accent_dim, 1.2, card).Transparency=0.4
 
+	-- Logo text "M"
 	local lbSz = 80
 	local lb = Fr(Color3.fromRGB(0,45,70), UDim2.new(0,lbSz,0,lbSz), UDim2.new(0.5,-lbSz/2,0,24), card, 18)
 	lb.ClipsDescendants=true
-	local im = Instance.new("ImageLabel")
-	im.Size=UDim2.new(1,-10,1,-10); im.Position=UDim2.new(0,5,0,5)
-	im.BackgroundTransparency=1; im.ScaleType=Enum.ScaleType.Fit; im.Parent=lb
-	local fbl = Lb("RX", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 28, Enum.Font.GothamBold, lb, Enum.TextXAlignment.Center)
-	fbl.TextScaled=true; fbl.Visible=false
-	setupLogo(im,fbl)
+	mkS(T.accent, 1.2, lb).Transparency=0.3
+	Lb("M", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 44, Enum.Font.GothamBold, lb, Enum.TextXAlignment.Center).TextScaled=true
 
 	Lb("ReigaX Explorer", UDim2.new(1,0,0,28), UDim2.new(0,0,0,118), T.accent, 20, Enum.Font.GothamBold, card, Enum.TextXAlignment.Center)
 	local msg = Lb("Initializing...", UDim2.new(1,-30,0,20), UDim2.new(0,15,0,152), T.text_sec, 10, Enum.Font.GothamMedium, card, Enum.TextXAlignment.Center)
@@ -248,7 +224,6 @@ local function showLoading()
 		pcall(function()
 			if obj:IsA("GuiObject") then TweenService:Create(obj,TweenInfo.new(0.3),{BackgroundTransparency=1}):Play() end
 			if obj:IsA("TextLabel") or obj:IsA("TextButton") then TweenService:Create(obj,TweenInfo.new(0.3),{TextTransparency=1}):Play() end
-			if obj:IsA("ImageLabel") then TweenService:Create(obj,TweenInfo.new(0.3),{ImageTransparency=1}):Play() end
 			if obj:IsA("UIStroke") then TweenService:Create(obj,TweenInfo.new(0.3),{Transparency=1}):Play() end
 		end)
 	end
@@ -263,7 +238,6 @@ SG.Name="ReigaXExplorer";SG.ResetOnSpawn=false;SG.DisplayOrder=20
 SG.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
 SG.Parent=(gethui and gethui()) or LP.PlayerGui
 
--- DESIGN 560×420
 local DESIGN_W, DESIGN_H = 560, 420
 
 local function calcScale()
@@ -277,6 +251,7 @@ local fitScale = calcScale()
 
 local WIN = Fr(T.bg_main, UDim2.new(0,DESIGN_W,0,DESIGN_H), UDim2.new(0,0,0,0), SG, 14)
 WIN.ClipsDescendants=true
+mkC(14, WIN)
 mkS(T.border, 1, WIN)
 
 local uiScale = Instance.new("UIScale")
@@ -302,23 +277,17 @@ task.spawn(function()
 	end
 end)
 
--- TITLE BAR (36px)
+-- TITLE BAR (36px) — Logo "M"
 local TB = Fr(T.bg_panel, UDim2.new(1,0,0,36), UDim2.new(0,0,0,0), WIN)
 mkC(14, TB)
 Fr(T.bg_panel, UDim2.new(1,0,0,14), UDim2.new(0,0,1,-14), TB)
 Fr(T.border, UDim2.new(1,-16,0,1), UDim2.new(0,8,1,-1), TB).BackgroundTransparency=0.5
 
 local tLb = Fr(T.bg_input, UDim2.new(0,26,0,26), UDim2.new(0,8,0.5,-13), TB, 7)
-tLb.ClipsDescendants=true
-local tImg = Instance.new("ImageLabel")
-tImg.Size=UDim2.new(1,-4,1,-4); tImg.Position=UDim2.new(0,2,0,2)
-tImg.BackgroundTransparency=1; tImg.ScaleType=Enum.ScaleType.Fit; tImg.Parent=tLb
-local tFb = Lb("RX", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 9, Enum.Font.GothamBold, tLb, Enum.TextXAlignment.Center)
-tFb.TextScaled=true; tFb.Visible=false
-setupLogo(tImg,tFb)
+Lb("M", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 14, Enum.Font.GothamBold, tLb, Enum.TextXAlignment.Center).TextScaled=true
 
 Lb("ReigaX Explorer", UDim2.new(0,200,0,18), UDim2.new(0,40,0,6), T.text, 12, Enum.Font.GothamBold, TB)
-Lb("v1.6", UDim2.new(0,60,0,10), UDim2.new(0,40,0,24), T.text_muted, 8, Enum.Font.Gotham, TB)
+Lb("v1.7", UDim2.new(0,60,0,10), UDim2.new(0,40,0,24), T.text_muted, 8, Enum.Font.Gotham, TB)
 
 local closeBtn = Bt("✕", UDim2.new(0,24,0,24), UDim2.new(1,-32,0.5,-12), Color3.fromRGB(150,45,52), Color3.new(1,1,1), 10, TB)
 mkC(6,closeBtn)
@@ -493,9 +462,8 @@ end
 
 local function openViewer(scr)
 	if not scr then return end
-	local name = scr.Name
 	local src,method = getSource(scr)
-	svTitle.Text = name
+	svTitle.Text = scr.Name
 	local display
 	if not src then
 		display = "--[["..(method or "unavailable").."]]\n\n-- Source unavailable\n-- Class: "..scr.ClassName.."\n-- Path: "..buildPath(scr)
@@ -554,23 +522,19 @@ local function getProps(inst)
 	if inst:IsA("Model") then a("PrimaryPart",false);a("WorldPivot",false) end
 	if inst:IsA("Humanoid") then
 		for _,n in ipairs({"Health","MaxHealth","WalkSpeed","JumpPower","JumpHeight","HipHeight","DisplayName"}) do a(n) end
-		a("MoveDirection",false)
 	end
 	if inst:IsA("ValueBase") then a("Value") end
 	if inst:IsA("GuiObject") then
 		for _,n in ipairs({"Visible","BackgroundTransparency","BackgroundColor3","Position","Size","AnchorPoint","Rotation"}) do a(n) end
-		a("AbsolutePosition",false);a("AbsoluteSize",false)
 	end
 	if inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox") then
 		for _,n in ipairs({"Text","TextColor3","TextScaled","TextSize","TextWrapped","Font"}) do a(n) end
-		a("TextBounds",false)
 	end
 	if inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
 		for _,n in ipairs({"Image","ImageTransparency","ImageColor3","ScaleType"}) do a(n) end
 	end
 	if inst:IsA("Sound") then
 		for _,n in ipairs({"Volume","PlaybackSpeed","Looped","SoundId"}) do a(n) end
-		a("IsPlaying",false);a("TimeLength",false)
 	end
 	if inst:IsA("ScreenGui") then
 		for _,n in ipairs({"Enabled","DisplayOrder","IgnoreGuiInset","ResetOnSpawn"}) do a(n) end
@@ -580,14 +544,6 @@ local function getProps(inst)
 	end
 	if inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
 		for _,n in ipairs({"Brightness","Color","Range","Enabled"}) do a(n) end
-		if inst:IsA("SpotLight") then a("Angle") end
-	end
-	if inst:IsA("Decal") or inst:IsA("Texture") then
-		for _,n in ipairs({"Texture","Color3","Transparency"}) do a(n) end
-	end
-	if inst:IsA("MeshPart") then a("MeshId",false);a("TextureID",false) end
-	if inst:IsA("Tool") then
-		for _,n in ipairs({"CanBeDropped","RequiresHandle","TextureId"}) do a(n) end
 	end
 	return p
 end
@@ -675,7 +631,7 @@ showProps = function(inst)
 			elseif t=="EnumItem" then disp=tostring(val);c=CAT_COLOR.purple
 			elseif t=="Instance" then disp=val.Name;c=T.text_sec;ed=false
 			else disp=tostring(val);c=T.text end
-			if pn=="WorldPivot" or pn=="TextBounds" or pn=="AbsolutePosition" or pn=="AbsoluteSize" then ed=false end
+			if pn=="WorldPivot" then ed=false end
 			addProp(pn,disp,c,ed)
 		end
 	end
@@ -856,6 +812,4 @@ searchBox:GetPropertyChangedSignal("Text"):Connect(function()
 end)
 
 pcall(function() rebuild("") end)
-print("[ReigaX Explorer v1.6] Loaded")
-print("  Responsive: "..string.format("%.2f",fitScale).."x scale")
-print("  Viewport: "..math.floor(getViewport().X).."x"..math.floor(getViewport().Y))
+print("[ReigaX Explorer v1.7] Loaded — Logo M")
