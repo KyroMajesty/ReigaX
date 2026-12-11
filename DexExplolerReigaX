@@ -1,0 +1,861 @@
+-- ═══════════════════════════════════════════════════════════════════════════
+-- ReigaX Explorer v1.6 — DEX-style instance browser
+-- Responsive • Full properties • Script viewer • Read-only safe
+-- ═══════════════════════════════════════════════════════════════════════════
+
+local Players = game:GetService("Players")
+local UIS = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local Workspace = game:GetService("Workspace")
+local LP = Players.LocalPlayer
+
+local LOGO_IDS = {
+	"rbxassetid://136186573666",
+	"rbxassetid://91664293814404",
+	"rbxassetid://136186573666447",
+}
+
+local T = {
+	bg_main=Color3.fromRGB(13,15,21), bg_panel=Color3.fromRGB(19,22,31),
+	bg_tree=Color3.fromRGB(15,17,24), bg_hover=Color3.fromRGB(29,34,47),
+	bg_sel=Color3.fromRGB(40,80,130), bg_input=Color3.fromRGB(23,27,37),
+	border=Color3.fromRGB(38,46,62), accent=Color3.fromRGB(90,170,255),
+	accent_dim=Color3.fromRGB(50,100,160), text=Color3.fromRGB(220,230,245),
+	text_sec=Color3.fromRGB(140,155,180), text_muted=Color3.fromRGB(75,88,110),
+	danger=Color3.fromRGB(255,85,95), success=Color3.fromRGB(90,220,130),
+	warn=Color3.fromRGB(255,180,70), code=Color3.fromRGB(150,220,180),
+	guide=Color3.fromRGB(48,60,85),
+}
+
+local CAT_COLOR = {
+	gold=Color3.fromRGB(220,180,70), green=Color3.fromRGB(100,190,130),
+	purple=Color3.fromRGB(160,110,230), blue=Color3.fromRGB(100,180,240),
+	cyan=Color3.fromRGB(90,200,220), gray=Color3.fromRGB(140,150,170),
+	orange=Color3.fromRGB(240,160,90), red=Color3.fromRGB(230,100,110),
+}
+
+local function iconFor(c)
+	if c=="Folder" or c=="Model" then return "📁","gold" end
+	if c:find("Script") then return "📄","green" end
+	if c=="RemoteEvent" or c=="UnreliableRemoteEvent" then return "📡","purple" end
+	if c=="RemoteFunction" then return "📞","purple" end
+	if c=="BindableEvent" or c=="BindableFunction" then return "🔗","purple" end
+	if c=="Humanoid" or c=="Player" or c=="Players" or c=="StarterPlayer" then return "👤","blue" end
+	if c=="Teams" then return "👥","blue" end
+	if c=="Camera" then return "📷","gray" end
+	if c=="Sound" or c=="SoundGroup" then return "🔊","orange" end
+	if c=="Tool" or c=="Backpack" then return "🔨","red" end
+	if c=="Accessory" or c=="Accoutrement" then return "🎩","red" end
+	if c=="Workspace" then return "🌍","green" end
+	if c=="Lighting" or c:find("Light") then return "💡","orange" end
+	if c:find("Storage") or c=="ServerScriptService" or c=="ReplicatedFirst" then return "📦","gold" end
+	if c=="StarterGui" then return "🎨","cyan" end
+	if c=="StarterPack" then return "🎒","red" end
+	if c=="Chat" or c=="TextChatService" then return "💬","blue" end
+	if c:find("Gui") or c=="Frame" or c=="ScrollingFrame" then return "🖼️","cyan" end
+	if c=="TextLabel" then return "🏷️","cyan" end
+	if c=="TextButton" then return "🔘","cyan" end
+	if c=="TextBox" then return "⌨️","cyan" end
+	if c=="ImageLabel" or c=="ImageButton" then return "🖼️","cyan" end
+	if c:find("Part") or c=="UnionOperation" then return "⬛","gray" end
+	if c=="Decal" or c=="Texture" then return "🖼️","cyan" end
+	if c=="Attachment" then return "📌","gray" end
+	if c:find("Value") then return "🔢","green" end
+	return "❔","gray"
+end
+
+-- CLEANUP
+for _, place in ipairs({LP.PlayerGui, (gethui and gethui()) or nil, game:GetService("CoreGui")}) do
+	if place then
+		for _, n in ipairs({"ReigaXExplorer","ReigaXExplorerLoading"}) do
+			local f = place:FindFirstChild(n)
+			while f do pcall(function() f:Destroy() end); f = place:FindFirstChild(n) end
+		end
+	end
+end
+
+-- HELPERS
+local function mkC(r,p) local c=Instance.new("UICorner");c.CornerRadius=UDim.new(0,r);c.Parent=p;return c end
+local function mkS(cl,th,p) local s=Instance.new("UIStroke");s.Color=cl;s.Thickness=th;s.Parent=p;return s end
+local function Fr(bg,sz,pos,par,cr)
+	local f=Instance.new("Frame");f.BackgroundColor3=bg;f.Size=sz;f.Position=pos
+	f.BorderSizePixel=0;f.Parent=par;if cr and cr>0 then mkC(cr,f) end;return f
+end
+local function Lb(txt,sz,pos,cl,fs,fnt,par,xa,wrap)
+	local l=Instance.new("TextLabel");l.Text=txt;l.Size=sz;l.Position=pos
+	l.BackgroundTransparency=1;l.TextColor3=cl;l.TextSize=fs
+	l.Font=fnt or Enum.Font.Gotham;l.TextXAlignment=xa or Enum.TextXAlignment.Left
+	l.TextTruncate=wrap and Enum.TextTruncate.None or Enum.TextTruncate.AtEnd
+	l.TextWrapped=wrap or false;l.BorderSizePixel=0;l.Parent=par;return l
+end
+local function Bt(txt,sz,pos,bg,tc,fs,par)
+	local b=Instance.new("TextButton");b.Text=txt;b.Size=sz;b.Position=pos
+	b.BackgroundColor3=bg;b.TextColor3=tc;b.TextSize=fs
+	b.Font=Enum.Font.GothamBold;b.BorderSizePixel=0;b.AutoButtonColor=false;b.Parent=par;return b
+end
+
+local pathCache = setmetatable({},{__mode="k"})
+local function buildPath(inst)
+	if pathCache[inst] then return pathCache[inst] end
+	local ok,res = pcall(function()
+		local parts={};local cur=inst
+		while cur and cur~=game do table.insert(parts,1,cur.Name);cur=cur.Parent end
+		if #parts==0 then return "game" end
+		local s='game:GetService("'..parts[1]..'")'
+		for i=2,#parts do s=s..':WaitForChild("'..parts[i]..'")' end
+		return s
+	end)
+	local r = ok and res or "game"
+	pathCache[inst]=r;return r
+end
+
+local function setupLogo(img, fb)
+	local idx=1
+	local function try()
+		if not img or not img.Parent then return end
+		if idx>#LOGO_IDS then img.Visible=false;if fb then fb.Visible=true end;return end
+		img.Image=LOGO_IDS[idx];img.Visible=true
+		task.delay(0.8,function()
+			if not img or not img.Parent then return end
+			if not img.IsLoaded then idx=idx+1;try()
+			elseif fb then fb.Visible=false end
+		end)
+	end
+	try()
+end
+
+local function getSource(scr)
+	if not scr then return nil,"No script" end
+	local ok,src = pcall(function() return scr.Source end)
+	if ok and type(src)=="string" and #src>0 then return src,"Source" end
+	if getsource then
+		ok,src = pcall(getsource,scr)
+		if ok and type(src)=="string" and #src>0 then return src,"getsource" end
+	end
+	if decompile then
+		ok,src = pcall(decompile,scr)
+		if ok and type(src)=="string" and #src>0 then return src,"decompile" end
+	end
+	if getscriptbytecode then
+		ok,src = pcall(getscriptbytecode,scr)
+		if ok and type(src)=="string" and #src>0 then return src,"bytecode" end
+	end
+	ok,src = pcall(function() return rawget(scr,"Source") end)
+	if ok and type(src)=="string" and #src>0 then return src,"rawget" end
+	return nil,"Unavailable"
+end
+
+local function parseVal(orig, txt)
+	local t = typeof(orig)
+	if t=="number" then return tonumber(txt)
+	elseif t=="boolean" then
+		local l=txt:lower()
+		if l=="true" then return true end
+		if l=="false" then return false end
+		return nil
+	elseif t=="string" then return txt
+	elseif t=="Vector3" then
+		local x,y,z = txt:match("^%s*([%-%d%.]+)%s*,%s*([%-%d%.]+)%s*,%s*([%-%d%.]+)%s*$")
+		if x then return Vector3.new(tonumber(x),tonumber(y),tonumber(z)) end
+	elseif t=="Vector2" then
+		local x,y = txt:match("^%s*([%-%d%.]+)%s*,%s*([%-%d%.]+)%s*$")
+		if x then return Vector2.new(tonumber(x),tonumber(y)) end
+	elseif t=="Color3" then
+		local r,g,b = txt:match("^%s*(%d+)%s*,%s*(%d+)%s*,%s*(%d+)%s*$")
+		if r then return Color3.fromRGB(tonumber(r),tonumber(g),tonumber(b)) end
+	elseif t=="CFrame" then
+		local x,y,z = txt:match("^%s*([%-%d%.]+)%s*,%s*([%-%d%.]+)%s*,%s*([%-%d%.]+)%s*$")
+		if x then return CFrame.new(tonumber(x),tonumber(y),tonumber(z)) end
+	elseif t=="EnumItem" then
+		local tn,inm = txt:match("^%s*Enum%.(%w+)%.(%w+)%s*$")
+		if tn and inm then
+			local ok,e = pcall(function() return Enum[tn][inm] end)
+			if ok and e then return e end
+		end
+	end
+	return nil
+end
+
+local function valStr(v)
+	local t = typeof(v)
+	if t=="Vector3" then return string.format("%.2f, %.2f, %.2f",v.X,v.Y,v.Z)
+	elseif t=="Vector2" then return string.format("%.2f, %.2f",v.X,v.Y)
+	elseif t=="CFrame" then
+		local p=v.Position;return string.format("%.2f, %.2f, %.2f",p.X,p.Y,p.Z)
+	elseif t=="Color3" then
+		return string.format("%d, %d, %d",math.round(v.R*255),math.round(v.G*255),math.round(v.B*255))
+	end
+	return tostring(v)
+end
+
+local function getViewport()
+	local cam = Workspace.CurrentCamera
+	if cam then
+		local ok,v = pcall(function() return cam.ViewportSize end)
+		if ok and v and v.X>0 and v.Y>0 then return v end
+	end
+	return Vector2.new(1280,720)
+end
+
+-- LOADING
+local function showLoading()
+	local lsg = Instance.new("ScreenGui")
+	lsg.Name="ReigaXExplorerLoading";lsg.ResetOnSpawn=false;lsg.DisplayOrder=999
+	lsg.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+	lsg.Parent=(gethui and gethui()) or LP.PlayerGui
+
+	Fr(Color3.fromRGB(4,7,12), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), lsg)
+
+	local vp = getViewport()
+	local cw = math.clamp(vp.X*0.78, 260, 320)
+	local ch = math.clamp(vp.Y*0.7, 260, 300)
+
+	local card = Fr(T.bg_panel, UDim2.new(0,cw,0,ch), UDim2.new(0.5,-cw/2,0.5,-ch/2), lsg, 18)
+	card.ClipsDescendants=true
+	mkS(T.accent_dim, 1.2, card).Transparency=0.4
+
+	local lbSz = 80
+	local lb = Fr(Color3.fromRGB(0,45,70), UDim2.new(0,lbSz,0,lbSz), UDim2.new(0.5,-lbSz/2,0,24), card, 18)
+	lb.ClipsDescendants=true
+	local im = Instance.new("ImageLabel")
+	im.Size=UDim2.new(1,-10,1,-10); im.Position=UDim2.new(0,5,0,5)
+	im.BackgroundTransparency=1; im.ScaleType=Enum.ScaleType.Fit; im.Parent=lb
+	local fbl = Lb("RX", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 28, Enum.Font.GothamBold, lb, Enum.TextXAlignment.Center)
+	fbl.TextScaled=true; fbl.Visible=false
+	setupLogo(im,fbl)
+
+	Lb("ReigaX Explorer", UDim2.new(1,0,0,28), UDim2.new(0,0,0,118), T.accent, 20, Enum.Font.GothamBold, card, Enum.TextXAlignment.Center)
+	local msg = Lb("Initializing...", UDim2.new(1,-30,0,20), UDim2.new(0,15,0,152), T.text_sec, 10, Enum.Font.GothamMedium, card, Enum.TextXAlignment.Center)
+
+	local barBg = Fr(Color3.fromRGB(15,20,30), UDim2.new(1,-50,0,6), UDim2.new(0,25,0,182), card, 3)
+	local bar = Fr(T.accent, UDim2.new(0,0,1,0), UDim2.new(0,0,0,0), barBg, 3)
+
+	local msgs = {
+		{text="Loading icons...",pct=0.2},
+		{text="Scanning tree...",pct=0.4},
+		{text="Preparing viewer...",pct=0.6},
+		{text="Building UI...",pct=0.8},
+		{text="Ready!",pct=1.0},
+	}
+	for _,m in ipairs(msgs) do
+		msg.Text=m.text
+		TweenService:Create(bar,TweenInfo.new(0.2),{Size=UDim2.new(m.pct,0,1,0)}):Play()
+		task.wait(0.18)
+	end
+	task.wait(0.15)
+
+	for _,obj in ipairs(lsg:GetDescendants()) do
+		pcall(function()
+			if obj:IsA("GuiObject") then TweenService:Create(obj,TweenInfo.new(0.3),{BackgroundTransparency=1}):Play() end
+			if obj:IsA("TextLabel") or obj:IsA("TextButton") then TweenService:Create(obj,TweenInfo.new(0.3),{TextTransparency=1}):Play() end
+			if obj:IsA("ImageLabel") then TweenService:Create(obj,TweenInfo.new(0.3),{ImageTransparency=1}):Play() end
+			if obj:IsA("UIStroke") then TweenService:Create(obj,TweenInfo.new(0.3),{Transparency=1}):Play() end
+		end)
+	end
+	task.wait(0.32)
+	pcall(function() lsg:Destroy() end)
+end
+pcall(showLoading)
+
+-- MAIN SG
+local SG = Instance.new("ScreenGui")
+SG.Name="ReigaXExplorer";SG.ResetOnSpawn=false;SG.DisplayOrder=20
+SG.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
+SG.Parent=(gethui and gethui()) or LP.PlayerGui
+
+-- DESIGN 560×420
+local DESIGN_W, DESIGN_H = 560, 420
+
+local function calcScale()
+	local v = getViewport()
+	local sx = (v.X*0.9)/DESIGN_W
+	local sy = (v.Y*0.85)/DESIGN_H
+	return math.clamp(math.min(sx,sy,1.3), 0.55, 1.3)
+end
+
+local fitScale = calcScale()
+
+local WIN = Fr(T.bg_main, UDim2.new(0,DESIGN_W,0,DESIGN_H), UDim2.new(0,0,0,0), SG, 14)
+WIN.ClipsDescendants=true
+mkS(T.border, 1, WIN)
+
+local uiScale = Instance.new("UIScale")
+uiScale.Scale = fitScale
+uiScale.Parent = WIN
+
+local function centerWin()
+	local aw = DESIGN_W*fitScale
+	local ah = DESIGN_H*fitScale
+	WIN.Position = UDim2.new(0.5,-aw/2,0.5,-ah/2)
+end
+centerWin()
+
+task.spawn(function()
+	while SG.Parent do
+		task.wait(1.5)
+		pcall(function()
+			local ns = calcScale()
+			if math.abs(ns-fitScale)>0.05 then
+				fitScale=ns;uiScale.Scale=fitScale;centerWin()
+			end
+		end)
+	end
+end)
+
+-- TITLE BAR (36px)
+local TB = Fr(T.bg_panel, UDim2.new(1,0,0,36), UDim2.new(0,0,0,0), WIN)
+mkC(14, TB)
+Fr(T.bg_panel, UDim2.new(1,0,0,14), UDim2.new(0,0,1,-14), TB)
+Fr(T.border, UDim2.new(1,-16,0,1), UDim2.new(0,8,1,-1), TB).BackgroundTransparency=0.5
+
+local tLb = Fr(T.bg_input, UDim2.new(0,26,0,26), UDim2.new(0,8,0.5,-13), TB, 7)
+tLb.ClipsDescendants=true
+local tImg = Instance.new("ImageLabel")
+tImg.Size=UDim2.new(1,-4,1,-4); tImg.Position=UDim2.new(0,2,0,2)
+tImg.BackgroundTransparency=1; tImg.ScaleType=Enum.ScaleType.Fit; tImg.Parent=tLb
+local tFb = Lb("RX", UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), T.accent, 9, Enum.Font.GothamBold, tLb, Enum.TextXAlignment.Center)
+tFb.TextScaled=true; tFb.Visible=false
+setupLogo(tImg,tFb)
+
+Lb("ReigaX Explorer", UDim2.new(0,200,0,18), UDim2.new(0,40,0,6), T.text, 12, Enum.Font.GothamBold, TB)
+Lb("v1.6", UDim2.new(0,60,0,10), UDim2.new(0,40,0,24), T.text_muted, 8, Enum.Font.Gotham, TB)
+
+local closeBtn = Bt("✕", UDim2.new(0,24,0,24), UDim2.new(1,-32,0.5,-12), Color3.fromRGB(150,45,52), Color3.new(1,1,1), 10, TB)
+mkC(6,closeBtn)
+closeBtn.MouseButton1Click:Connect(function() SG:Destroy() end)
+
+-- DRAG
+local drag,ds,sp = false,nil,nil
+TB.InputBegan:Connect(function(i)
+	if i.UserInputType~=Enum.UserInputType.MouseButton1 and i.UserInputType~=Enum.UserInputType.Touch then return end
+	local ap,asz = closeBtn.AbsolutePosition,closeBtn.AbsoluteSize
+	if i.Position.X>=ap.X and i.Position.X<=ap.X+asz.X and i.Position.Y>=ap.Y and i.Position.Y<=ap.Y+asz.Y then return end
+	drag=true;ds=i.Position;sp=WIN.Position
+	i.Changed:Connect(function()
+		if i.UserInputState==Enum.UserInputState.End then drag=false;ds=nil;sp=nil end
+	end)
+end)
+UIS.InputChanged:Connect(function(i)
+	if not drag or not ds or not sp then return end
+	if i.UserInputType~=Enum.UserInputType.MouseMovement and i.UserInputType~=Enum.UserInputType.Touch then return end
+	local d = (i.Position-ds)/fitScale
+	WIN.Position = UDim2.new(sp.X.Scale,sp.X.Offset+d.X,sp.Y.Scale,sp.Y.Offset+d.Y)
+end)
+
+-- CONTENT
+local CONTENT = Fr(T.bg_main, UDim2.new(1,0,1,-36), UDim2.new(0,0,0,36), WIN)
+CONTENT.BackgroundTransparency=1
+
+local TREE_W = 320
+
+-- TREE PANEL
+local TREEP = Fr(T.bg_panel, UDim2.new(0,TREE_W,1,-8), UDim2.new(0,6,0,4), CONTENT, 10)
+mkS(T.border, 1, TREEP)
+
+local searchFrame = Fr(T.bg_input, UDim2.new(1,-60,0,28), UDim2.new(0,8,0,8), TREEP, 6)
+mkS(T.border, 1, searchFrame).Transparency=0.5
+Lb("🔍", UDim2.new(0,20,1,0), UDim2.new(0,4,0,0), T.text_muted, 10, Enum.Font.GothamBold, searchFrame, Enum.TextXAlignment.Center)
+
+local searchBox = Instance.new("TextBox")
+searchBox.Size=UDim2.new(1,-30,1,0); searchBox.Position=UDim2.new(0,22,0,0)
+searchBox.BackgroundTransparency=1; searchBox.TextColor3=T.text; searchBox.TextSize=10
+searchBox.Font=Enum.Font.Gotham; searchBox.TextXAlignment=Enum.TextXAlignment.Left
+searchBox.PlaceholderText="Search..."; searchBox.PlaceholderColor3=T.text_muted
+searchBox.Text=""; searchBox.ClearTextOnFocus=false; searchBox.BorderSizePixel=0
+searchBox.Parent=searchFrame
+
+local refreshBtn = Bt("⟳", UDim2.new(0,26,0,28), UDim2.new(1,-34,0,8), T.bg_input, T.accent, 12, TREEP)
+mkC(6, refreshBtn); mkS(T.border, 1, refreshBtn).Transparency=0.5
+
+local treeScroll = Instance.new("ScrollingFrame")
+treeScroll.Position=UDim2.new(0,6,0,44); treeScroll.Size=UDim2.new(1,-12,1,-70)
+treeScroll.BackgroundColor3=T.bg_tree; treeScroll.BorderSizePixel=0
+treeScroll.ScrollBarThickness=4; treeScroll.ScrollBarImageColor3=T.accent_dim
+treeScroll.CanvasSize=UDim2.new(0,0,0,0); treeScroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+treeScroll.Parent=TREEP
+mkC(5, treeScroll)
+do local l=Instance.new("UIListLayout");l.SortOrder=Enum.SortOrder.LayoutOrder;l.Parent=treeScroll end
+
+local statusLbl = Lb("Ready", UDim2.new(1,-16,0,16), UDim2.new(0,8,1,-20), T.text_muted, 8, Enum.Font.Gotham, TREEP)
+
+-- PROPS PANEL
+local PROPS_X = TREE_W + 12
+local PROPS_W = DESIGN_W - PROPS_X - 6
+
+local PROPS = Fr(T.bg_panel, UDim2.new(0,PROPS_W,1,-8), UDim2.new(0,PROPS_X,0,4), CONTENT, 10)
+mkS(T.border, 1, PROPS)
+
+Lb("Properties", UDim2.new(1,-16,0,20), UDim2.new(0,10,0,8), T.text, 11, Enum.Font.GothamBold, PROPS)
+Fr(T.border, UDim2.new(1,-20,0,1), UDim2.new(0,10,0,28), PROPS).BackgroundTransparency=0.4
+
+local propScroll = Instance.new("ScrollingFrame")
+propScroll.Position=UDim2.new(0,8,0,34); propScroll.Size=UDim2.new(1,-16,1,-108)
+propScroll.BackgroundTransparency=1; propScroll.BorderSizePixel=0
+propScroll.ScrollBarThickness=4; propScroll.ScrollBarImageColor3=T.accent_dim
+propScroll.CanvasSize=UDim2.new(0,0,0,0); propScroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+propScroll.Parent=PROPS
+do local l=Instance.new("UIListLayout");l.SortOrder=Enum.SortOrder.LayoutOrder;l.Padding=UDim.new(0,4);l.Parent=propScroll end
+
+local actionRow = Fr(T.bg_panel, UDim2.new(1,-16,0,24), UDim2.new(0,8,1,-64), PROPS)
+actionRow.BackgroundTransparency=1
+
+local copyNameBtn = Bt("Name", UDim2.new(0.48,0,1,0), UDim2.new(0,0,0,0), T.bg_input, T.accent, 9, actionRow)
+mkC(5, copyNameBtn); mkS(T.border, 1, copyNameBtn).Transparency=0.5
+local copyPathBtn = Bt("Path", UDim2.new(0.48,0,1,0), UDim2.new(0.52,0,0,0), T.bg_input, T.accent, 9, actionRow)
+mkC(5, copyPathBtn); mkS(T.border, 1, copyPathBtn).Transparency=0.5
+
+local teleportBtn = Bt("Teleport to", UDim2.new(1,-16,0,24), UDim2.new(0,8,1,-34), T.accent_dim, Color3.new(1,1,1), 9, PROPS)
+mkC(5, teleportBtn); mkS(T.accent, 1, teleportBtn).Transparency=0.4
+teleportBtn.Visible=false
+
+-- SCRIPT VIEWER
+local SV = Fr(Color3.fromRGB(11,14,20), UDim2.new(0,0,0,0), UDim2.new(0.5,0,0.5,0), SG, 12)
+SV.ClipsDescendants=true; SV.ZIndex=50; SV.Visible=false
+mkS(T.accent, 1.5, SV).Transparency=0.3
+
+local SV_TB = Fr(Color3.fromRGB(19,24,35), UDim2.new(1,0,0,32), UDim2.new(0,0,0,0), SV); SV_TB.ZIndex=51
+mkC(12, SV_TB)
+Fr(Color3.fromRGB(19,24,35), UDim2.new(1,0,0,12), UDim2.new(0,0,1,-12), SV_TB).ZIndex=52
+
+Lb("📜", UDim2.new(0,20,1,0), UDim2.new(0,8,0,0), T.accent, 12, Enum.Font.GothamBold, SV_TB).ZIndex=52
+local svTitle = Lb("script.lua", UDim2.new(1,-90,1,0), UDim2.new(0,28,0,0), T.text, 11, Enum.Font.GothamBold, SV_TB); svTitle.ZIndex=52
+local svInfo = Lb("", UDim2.new(0,90,1,0), UDim2.new(1,-140,0,0), T.text_muted, 8, Enum.Font.Gotham, SV_TB, Enum.TextXAlignment.Right); svInfo.ZIndex=52
+local svClose = Bt("✕", UDim2.new(0,22,0,22), UDim2.new(1,-28,0.5,-11), Color3.fromRGB(140,42,48), Color3.new(1,1,1), 9, SV_TB)
+svClose.ZIndex=52; mkC(4,svClose)
+
+local svBody = Fr(Color3.fromRGB(8,10,16), UDim2.new(1,-12,1,-74), UDim2.new(0,6,0,38), SV, 5)
+svBody.ZIndex=51; svBody.ClipsDescendants=true
+
+local svScroll = Instance.new("ScrollingFrame")
+svScroll.Size=UDim2.new(1,0,1,0); svScroll.BackgroundTransparency=1; svScroll.BorderSizePixel=0
+svScroll.ScrollBarThickness=6; svScroll.ScrollBarImageColor3=T.accent
+svScroll.CanvasSize=UDim2.new(0,0,0,0); svScroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+svScroll.ZIndex=52; svScroll.Parent=svBody
+
+local svContent = Instance.new("Frame")
+svContent.Size=UDim2.new(1,0,0,0); svContent.AutomaticSize=Enum.AutomaticSize.Y
+svContent.BackgroundTransparency=1; svContent.ZIndex=53; svContent.Parent=svScroll
+
+local svLineNums = Instance.new("TextLabel")
+svLineNums.Size=UDim2.new(0,32,0,0); svLineNums.AutomaticSize=Enum.AutomaticSize.Y
+svLineNums.Position=UDim2.new(0,4,0,6)
+svLineNums.BackgroundTransparency=1; svLineNums.TextColor3=T.text_muted
+svLineNums.TextSize=9; svLineNums.Font=Enum.Font.Code
+svLineNums.TextXAlignment=Enum.TextXAlignment.Right; svLineNums.TextYAlignment=Enum.TextYAlignment.Top
+svLineNums.Text=""; svLineNums.ZIndex=54; svLineNums.Parent=svContent
+
+local svText = Instance.new("TextLabel")
+svText.Size=UDim2.new(1,-42,0,0); svText.AutomaticSize=Enum.AutomaticSize.Y
+svText.Position=UDim2.new(0,38,0,6)
+svText.BackgroundTransparency=1; svText.TextColor3=T.code; svText.TextSize=9
+svText.Font=Enum.Font.Code; svText.TextXAlignment=Enum.TextXAlignment.Left
+svText.TextYAlignment=Enum.TextYAlignment.Top; svText.TextWrapped=true
+svText.Text=""; svText.ZIndex=54; svText.Parent=svContent
+
+local svActions = Fr(Color3.fromRGB(11,14,20), UDim2.new(1,-12,0,28), UDim2.new(0,6,1,-34), SV)
+svActions.ZIndex=51; svActions.BackgroundTransparency=1
+
+local svCopy = Bt("📋 Copy", UDim2.new(0,100,1,0), UDim2.new(0,0,0,0), T.bg_input, T.accent, 9, svActions)
+mkC(5, svCopy); mkS(T.border, 1, svCopy).Transparency=0.5
+local svSave = Bt("💾 Save", UDim2.new(0,90,1,0), UDim2.new(0,106,0,0), T.bg_input, T.success, 9, svActions)
+mkC(5, svSave); mkS(T.border, 1, svSave).Transparency=0.5
+
+svClose.MouseButton1Click:Connect(function()
+	TweenService:Create(SV, TweenInfo.new(0.2), {Size=UDim2.new(0,0,0,0), Position=UDim2.new(0.5,0,0.5,0)}):Play()
+	task.wait(0.22)
+	SV.Visible=false
+end)
+
+local curSrc = ""
+svCopy.MouseButton1Click:Connect(function()
+	pcall(function() if setclipboard then setclipboard(curSrc) end end)
+	pcall(function() if toclipboard then toclipboard(curSrc) end end)
+	svCopy.Text="Copied!"
+	task.delay(1.2,function() svCopy.Text="📋 Copy" end)
+end)
+svSave.MouseButton1Click:Connect(function()
+	if writefile and curSrc~="" then
+		local ok = pcall(writefile,"ReigaX_dump.lua",curSrc)
+		svSave.Text = ok and "Saved!" or "Fail"
+	else
+		svSave.Text = "No writefile"
+	end
+	task.delay(1.5,function() svSave.Text="💾 Save" end)
+end)
+
+local function genLineNums(src)
+	local cnt=1
+	for _ in src:gmatch("\n") do cnt=cnt+1 end
+	local t={}
+	for i=1,cnt do t[#t+1]=tostring(i) end
+	return table.concat(t,"\n")
+end
+
+local function openViewer(scr)
+	if not scr then return end
+	local name = scr.Name
+	local src,method = getSource(scr)
+	svTitle.Text = name
+	local display
+	if not src then
+		display = "--[["..(method or "unavailable").."]]\n\n-- Source unavailable\n-- Class: "..scr.ClassName.."\n-- Path: "..buildPath(scr)
+		svInfo.Text="⚠ unavailable"; svInfo.TextColor3=T.warn
+		curSrc=""; svSave.Visible=false
+	else
+		display = src
+		svInfo.Text="• "..method.." • "..#src.."b"; svInfo.TextColor3=T.success
+		curSrc=src; svSave.Visible=true
+	end
+	svText.Text=display
+	svLineNums.Text=genLineNums(display)
+	SV.Visible=true
+	SV.Size=UDim2.new(0,0,0,0)
+	SV.Position=UDim2.new(0.5,0,0.5,0)
+	local vp = getViewport()
+	local sw = math.clamp(vp.X*0.85, 280, 500)
+	local sh = math.clamp(vp.Y*0.75, 300, 460)
+	TweenService:Create(SV, TweenInfo.new(0.3, Enum.EasingStyle.Back, Enum.EasingDirection.Out), {
+		Size=UDim2.new(0,sw,0,sh), Position=UDim2.new(0.5,-sw/2,0.5,-sh/2),
+	}):Play()
+	task.wait(0.35)
+	svScroll.CanvasPosition=Vector2.new(0,0)
+end
+
+-- STATE
+local selectedInst,selectedNode = nil,nil
+local nodeCount = 0
+local curSearch = ""
+local searchToken = 0
+
+local hasMatch,showProps,createNode,rebuild
+
+hasMatch = function(inst,q,depth,budget)
+	if not inst then return false end
+	depth=depth or 0; budget=budget or {r=8000}
+	if depth>25 or budget.r<=0 then return false end
+	budget.r=budget.r-1
+	if q=="" then return true end
+	local ok,nm = pcall(function() return inst.Name end)
+	if ok and nm and nm:lower():find(q:lower(),1,true) then return true end
+	local ok2,ch = pcall(function() return inst:GetChildren() end)
+	if not ok2 or not ch then return false end
+	for _,c in ipairs(ch) do if hasMatch(c,q,depth+1,budget) then return true end end
+	return false
+end
+
+local function getProps(inst)
+	local p = {}
+	local function a(n,ed) p[#p+1]={name=n,ed=ed~=false} end
+	a("Name")
+	if inst:IsA("BasePart") then
+		for _,n in ipairs({"Anchored","CanCollide","CanTouch","CanQuery","CastShadow","Massless","Transparency","Reflectance","Position","Size","Orientation","Color","Material"}) do a(n) end
+		if inst:IsA("Part") then a("Shape") end
+	end
+	if inst:IsA("Model") then a("PrimaryPart",false);a("WorldPivot",false) end
+	if inst:IsA("Humanoid") then
+		for _,n in ipairs({"Health","MaxHealth","WalkSpeed","JumpPower","JumpHeight","HipHeight","DisplayName"}) do a(n) end
+		a("MoveDirection",false)
+	end
+	if inst:IsA("ValueBase") then a("Value") end
+	if inst:IsA("GuiObject") then
+		for _,n in ipairs({"Visible","BackgroundTransparency","BackgroundColor3","Position","Size","AnchorPoint","Rotation"}) do a(n) end
+		a("AbsolutePosition",false);a("AbsoluteSize",false)
+	end
+	if inst:IsA("TextLabel") or inst:IsA("TextButton") or inst:IsA("TextBox") then
+		for _,n in ipairs({"Text","TextColor3","TextScaled","TextSize","TextWrapped","Font"}) do a(n) end
+		a("TextBounds",false)
+	end
+	if inst:IsA("ImageLabel") or inst:IsA("ImageButton") then
+		for _,n in ipairs({"Image","ImageTransparency","ImageColor3","ScaleType"}) do a(n) end
+	end
+	if inst:IsA("Sound") then
+		for _,n in ipairs({"Volume","PlaybackSpeed","Looped","SoundId"}) do a(n) end
+		a("IsPlaying",false);a("TimeLength",false)
+	end
+	if inst:IsA("ScreenGui") then
+		for _,n in ipairs({"Enabled","DisplayOrder","IgnoreGuiInset","ResetOnSpawn"}) do a(n) end
+	end
+	if inst:IsA("Lighting") then
+		for _,n in ipairs({"Ambient","Brightness","ClockTime","FogEnd","FogStart","OutdoorAmbient","GlobalShadows"}) do a(n) end
+	end
+	if inst:IsA("PointLight") or inst:IsA("SpotLight") or inst:IsA("SurfaceLight") then
+		for _,n in ipairs({"Brightness","Color","Range","Enabled"}) do a(n) end
+		if inst:IsA("SpotLight") then a("Angle") end
+	end
+	if inst:IsA("Decal") or inst:IsA("Texture") then
+		for _,n in ipairs({"Texture","Color3","Transparency"}) do a(n) end
+	end
+	if inst:IsA("MeshPart") then a("MeshId",false);a("TextureID",false) end
+	if inst:IsA("Tool") then
+		for _,n in ipairs({"CanBeDropped","RequiresHandle","TextureId"}) do a(n) end
+	end
+	return p
+end
+
+showProps = function(inst)
+	for _,c in ipairs(propScroll:GetChildren()) do
+		if c:IsA("Frame") or c:IsA("TextLabel") or c:IsA("TextButton") then c:Destroy() end
+	end
+	if not inst then
+		Lb("Select an instance\nfrom the tree", UDim2.new(1,0,0,40), UDim2.new(0,0,0,16), T.text_muted, 9, Enum.Font.Gotham, propScroll, Enum.TextXAlignment.Center, true)
+		copyNameBtn.Visible=false;copyPathBtn.Visible=false;teleportBtn.Visible=false
+		return
+	end
+
+	local order = 0
+	local function addProp(propName, displayVal, valColor, editable)
+		order = order + 1
+		local row = Fr(T.bg_input, UDim2.new(1,0,0,editable and 32 or 28), UDim2.new(0,0,0,0), propScroll, 4)
+		row.LayoutOrder=order
+		Lb(propName, UDim2.new(1,-12,0,10), UDim2.new(0,6,0,3), T.text_muted, 7, Enum.Font.Gotham, row)
+		if editable then
+			local tb = Instance.new("TextBox")
+			tb.Size=UDim2.new(1,-26,0,14); tb.Position=UDim2.new(0,6,0,14)
+			tb.BackgroundColor3=T.bg_input; tb.BackgroundTransparency=1
+			tb.TextColor3=valColor or T.text; tb.TextSize=8
+			tb.Font=Enum.Font.GothamMedium; tb.TextXAlignment=Enum.TextXAlignment.Left
+			tb.ClearTextOnFocus=false; tb.BorderSizePixel=0
+			tb.Text=tostring(displayVal); tb.Parent=row
+			local editIcon = Lb("✎", UDim2.new(0,16,0,14), UDim2.new(1,-18,0,14), T.accent, 8, Enum.Font.GothamBold, row, Enum.TextXAlignment.Center)
+			tb.Focused:Connect(function() tb.BackgroundTransparency=0.4; editIcon.Text="⏎" end)
+			tb.FocusLost:Connect(function(enterPressed)
+				tb.BackgroundTransparency=1
+				if not enterPressed then
+					tb.Text=tostring(displayVal); editIcon.Text="✎"; return
+				end
+				local okCur,currentVal = pcall(function() return inst[propName] end)
+				if not okCur then
+					editIcon.Text="✗"; editIcon.TextColor3=T.danger
+					tb.Text=tostring(displayVal)
+					task.delay(1.5,function() if editIcon.Parent then editIcon.Text="✎"; editIcon.TextColor3=T.accent end end)
+					return
+				end
+				local newVal
+				if typeof(currentVal)=="string" then newVal=tb.Text
+				else newVal=parseVal(currentVal,tb.Text) end
+				if newVal==nil then
+					editIcon.Text="✗"; editIcon.TextColor3=T.danger
+					tb.Text=tostring(displayVal)
+					task.delay(1.5,function() if editIcon.Parent then editIcon.Text="✎"; editIcon.TextColor3=T.accent end end)
+					return
+				end
+				local setOk = pcall(function() inst[propName]=newVal end)
+				if setOk then
+					editIcon.Text="✓"; editIcon.TextColor3=T.success
+					tb.Text=tostring(newVal)
+					task.delay(1.2,function() if editIcon.Parent then editIcon.Text="✎"; editIcon.TextColor3=T.accent end end)
+				else
+					editIcon.Text="✗"; editIcon.TextColor3=T.danger
+					tb.Text=tostring(displayVal)
+					task.delay(1.5,function() if editIcon.Parent then editIcon.Text="✎"; editIcon.TextColor3=T.accent end end)
+				end
+			end)
+		else
+			Lb(tostring(displayVal), UDim2.new(1,-12,0,12), UDim2.new(0,6,0,14), valColor or T.text, 8, Enum.Font.GothamMedium, row)
+		end
+	end
+
+	addProp("ClassName", inst.ClassName, T.accent, false)
+	pcall(function()
+		local p=inst.Parent
+		addProp("Parent", p and p.Name or "nil", T.text_sec, false)
+	end)
+	pcall(function() addProp("Children", #inst:GetChildren(), T.text_sec, false) end)
+
+	for _,p in ipairs(getProps(inst)) do
+		local pn = p.name; local ed = p.ed
+		local ok,val = pcall(function() return inst[pn] end)
+		if ok and val~=nil then
+			local disp,c
+			local t = typeof(val)
+			if t=="boolean" then disp=tostring(val);c=val and T.success or T.danger
+			elseif t=="number" then disp=string.format("%.2f",val);c=T.warn
+			elseif t=="Vector3" or t=="Vector2" or t=="CFrame" then disp=valStr(val);c=T.success
+			elseif t=="Color3" then disp=valStr(val);c=val
+			elseif t=="EnumItem" then disp=tostring(val);c=CAT_COLOR.purple
+			elseif t=="Instance" then disp=val.Name;c=T.text_sec;ed=false
+			else disp=tostring(val);c=T.text end
+			if pn=="WorldPivot" or pn=="TextBounds" or pn=="AbsolutePosition" or pn=="AbsoluteSize" then ed=false end
+			addProp(pn,disp,c,ed)
+		end
+	end
+
+	order = order + 1
+	local pathRow = Fr(T.bg_input, UDim2.new(1,0,0,42), UDim2.new(0,0,0,0), propScroll, 4)
+	pathRow.LayoutOrder=order
+	Lb("Path", UDim2.new(1,-12,0,10), UDim2.new(0,6,0,3), T.text_muted, 7, Enum.Font.Gotham, pathRow)
+	Lb(buildPath(inst), UDim2.new(1,-12,0,28), UDim2.new(0,6,0,14), T.accent, 7, Enum.Font.Code, pathRow, Enum.TextXAlignment.Left, true)
+
+	copyNameBtn.Visible=true; copyPathBtn.Visible=true
+	teleportBtn.Visible = inst:IsA("BasePart")
+end
+
+local INDENT = 12
+
+createNode = function(inst, parentFrame, depth, parentNode)
+	if not inst then return nil end
+	nodeCount = nodeCount + 1
+	local node = {inst=inst,depth=depth,parentNode=parentNode,expanded=false,populated=false,childNodes={}}
+
+	local frame = Instance.new("Frame")
+	frame.Size=UDim2.new(1,0,0,0); frame.AutomaticSize=Enum.AutomaticSize.Y
+	frame.BackgroundTransparency=1; frame.BorderSizePixel=0; frame.Parent=parentFrame
+	do local l=Instance.new("UIListLayout");l.SortOrder=Enum.SortOrder.LayoutOrder;l.Parent=frame end
+	node.frame=frame
+
+	local indentPx = depth * INDENT
+	local row = Fr(T.bg_tree, UDim2.new(1,0,0,20), UDim2.new(0,0,0,0), frame)
+	row.LayoutOrder=1
+	node.row=row
+
+	for lv=1,depth do
+		local gx=(lv-1)*INDENT+6
+		Fr(T.guide, UDim2.new(0,1,1,0), UDim2.new(0,gx,0,0), row).BackgroundTransparency=0.55
+	end
+
+	local okC,ch = pcall(function() return inst:GetChildren() end)
+	local hasCh = okC and ch and #ch>0
+
+	local arrow = Lb(hasCh and "►" or "", UDim2.new(0,12,1,0), UDim2.new(0,indentPx,0,0), T.text_sec, 8, Enum.Font.GothamBold, row, Enum.TextXAlignment.Center)
+	node.arrow=arrow
+
+	local em,cc = iconFor(inst.ClassName)
+	local icoColor = CAT_COLOR[cc] or T.text_sec
+	local icoBox = Fr(icoColor, UDim2.new(0,16,0,16), UDim2.new(0,indentPx+12,0.5,-8), row, 4)
+	icoBox.BackgroundTransparency=0.2
+	mkS(icoColor,1,icoBox).Transparency=0.4
+	Lb(em, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), icoColor, 9, Enum.Font.GothamBold, icoBox, Enum.TextXAlignment.Center).TextScaled=true
+
+	Lb(inst.Name, UDim2.new(1,-(indentPx+34),1,0), UDim2.new(0,indentPx+32,0,0), T.text, 9, Enum.Font.GothamMedium, row)
+
+	local chFrame = Fr(T.bg_tree, UDim2.new(1,0,0,0), UDim2.new(0,0,0,20), frame)
+	chFrame.BackgroundTransparency=1; chFrame.AutomaticSize=Enum.AutomaticSize.Y
+	chFrame.LayoutOrder=2; chFrame.Visible=false
+	do local l=Instance.new("UIListLayout");l.SortOrder=Enum.SortOrder.LayoutOrder;l.Parent=chFrame end
+	node.childrenFrame=chFrame
+
+	local function populate()
+		if node.populated then return end
+		node.populated=true
+		local ok,list = pcall(function() return inst:GetChildren() end)
+		if not ok or not list then return end
+		local MAX=500
+		local lim = math.min(#list,MAX)
+		for i=1,lim do
+			local c = list[i]
+			if curSearch=="" or hasMatch(c,curSearch) then
+				local cn = createNode(c,chFrame,depth+1,node)
+				if cn then table.insert(node.childNodes,cn) end
+			end
+			if i%50==0 then task.wait() end
+		end
+	end
+
+	local function toggle()
+		if not hasCh then return end
+		if node.expanded then
+			node.expanded=false; chFrame.Visible=false; arrow.Text="►"
+		else
+			if not node.populated then populate() end
+			node.expanded=true; chFrame.Visible=true; arrow.Text="▼"
+		end
+	end
+	node.toggle=toggle
+
+	row.MouseEnter:Connect(function()
+		if selectedNode~=node then
+			TweenService:Create(row,TweenInfo.new(0.1),{BackgroundColor3=T.bg_hover}):Play()
+		end
+	end)
+	row.MouseLeave:Connect(function()
+		if selectedNode~=node then
+			TweenService:Create(row,TweenInfo.new(0.1),{BackgroundColor3=T.bg_tree}):Play()
+		end
+	end)
+
+	local lastClick = 0
+	row.InputBegan:Connect(function(input)
+		if input.UserInputType~=Enum.UserInputType.MouseButton1 and input.UserInputType~=Enum.UserInputType.Touch then return end
+		local ap,asz = arrow.AbsolutePosition,arrow.AbsoluteSize
+		local p = input.Position
+		local onArrow = p.X>=ap.X and p.X<=ap.X+asz.X and p.Y>=ap.Y and p.Y<=ap.Y+asz.Y
+		if onArrow and hasCh then toggle(); return end
+		if selectedNode~=node then
+			if selectedNode then
+				TweenService:Create(selectedNode.row,TweenInfo.new(0.1),{BackgroundColor3=T.bg_tree}):Play()
+			end
+			selectedNode=node; selectedInst=inst
+			TweenService:Create(row,TweenInfo.new(0.1),{BackgroundColor3=T.bg_sel}):Play()
+			showProps(inst)
+		end
+		local now = tick()
+		if now-lastClick<0.35 then
+			lastClick=0
+			if inst:IsA("LuaSourceContainer") then openViewer(inst)
+			elseif inst:IsA("Model") or inst:IsA("Folder") then toggle() end
+		else lastClick=now end
+	end)
+
+	return node
+end
+
+rebuild = function(q)
+	curSearch = q or ""
+	for _,c in ipairs(treeScroll:GetChildren()) do
+		if c:IsA("Frame") or c:IsA("TextLabel") then c:Destroy() end
+	end
+	nodeCount=0; selectedInst=nil; selectedNode=nil
+	pathCache = setmetatable({},{__mode="k"})
+	local ok,svcs = pcall(function() return game:GetChildren() end)
+	if not ok or not svcs then return end
+	for _,svc in ipairs(svcs) do
+		if hasMatch(svc,curSearch) then createNode(svc,treeScroll,0,nil) end
+	end
+	local suf = curSearch~="" and (" • \""..curSearch.."\"") or ""
+	statusLbl.Text = nodeCount.." nodes"..suf
+	showProps(nil)
+end
+
+copyNameBtn.MouseButton1Click:Connect(function()
+	if not selectedInst then return end
+	local ok,nm = pcall(function() return selectedInst.Name end)
+	if not ok then return end
+	pcall(function() if setclipboard then setclipboard(nm) end end)
+	pcall(function() if toclipboard then toclipboard(nm) end end)
+	copyNameBtn.Text="Copied!"
+	task.delay(1.2,function() copyNameBtn.Text="Name" end)
+end)
+copyPathBtn.MouseButton1Click:Connect(function()
+	if not selectedInst then return end
+	local path = buildPath(selectedInst)
+	pcall(function() if setclipboard then setclipboard(path) end end)
+	pcall(function() if toclipboard then toclipboard(path) end end)
+	copyPathBtn.Text="Copied!"
+	task.delay(1.2,function() copyPathBtn.Text="Path" end)
+end)
+teleportBtn.MouseButton1Click:Connect(function()
+	if not selectedInst or not selectedInst:IsA("BasePart") then return end
+	local ok,pos = pcall(function() return selectedInst.Position end)
+	if not ok then return end
+	local char = LP.Character
+	if not char then return end
+	local hrp = char:FindFirstChild("HumanoidRootPart") or char:FindFirstChild("Torso") or char.PrimaryPart
+	if not hrp then return end
+	pcall(function() hrp.CFrame = CFrame.new(pos+Vector3.new(0,5,0)) end)
+	teleportBtn.Text="Teleported!"
+	task.delay(1.2,function() teleportBtn.Text="Teleport to" end)
+end)
+refreshBtn.MouseButton1Click:Connect(function() rebuild(searchBox.Text) end)
+searchBox:GetPropertyChangedSignal("Text"):Connect(function()
+	searchToken=searchToken+1
+	local tok=searchToken
+	task.delay(0.3,function()
+		if searchToken~=tok then return end
+		rebuild(searchBox.Text)
+	end)
+end)
+
+pcall(function() rebuild("") end)
+print("[ReigaX Explorer v1.6] Loaded")
+print("  Responsive: "..string.format("%.2f",fitScale).."x scale")
+print("  Viewport: "..math.floor(getViewport().X).."x"..math.floor(getViewport().Y))
