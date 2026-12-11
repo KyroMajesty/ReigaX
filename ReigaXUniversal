@@ -1,6 +1,6 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- ReigaX Universal Hub v5.2 (FULL)
--- Dual Page • 16:9 • Square Logo • Game Image Cards • Blue Theme
+-- ReigaX Universal Hub v5.3 (FULL)
+-- Dual Page • 16:9 • Square Logo • Game Image Cards • Blue Theme • Smooth Animations
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local Players = game:GetService("Players")
@@ -17,7 +17,7 @@ local LP = Players.LocalPlayer
 -- CONFIG
 -- ═══════════════════════════════════════════════════════════════════════════
 local CONFIG = {
-	VERSION = "5.2",
+	VERSION = "5.3",
 	LOGO_IDS = {
 		"rbxassetid://136186573666",
 		"rbxassetid://91664293814404",
@@ -209,6 +209,16 @@ local function tw(obj, t, props, style, dir)
 	local tween = TweenService:Create(obj, TweenInfo.new(t, style or Enum.EasingStyle.Quad, dir or Enum.EasingDirection.Out), props)
 	tween:Play()
 	return tween
+end
+local function Cg(bg,sz,pos,par,cr)
+	local f=Instance.new("CanvasGroup");f.BackgroundColor3=bg;f.Size=sz;f.Position=pos
+	f.BorderSizePixel=0;f.Parent=par;if cr and cr>0 then mkC(cr,f) end;return f
+end
+local function animIn(card, delay)
+	card.GroupTransparency = 1
+	task.delay(delay or 0, function()
+		if card.Parent then tw(card, 0.4, {GroupTransparency=0}, Enum.EasingStyle.Quint) end
+	end)
 end
 local function getViewport()
 	local cam = Workspace.CurrentCamera
@@ -677,10 +687,16 @@ uiScale.Scale = fitScale
 uiScale.Parent = WIN
 
 local userMoved = false
-local function applySize()
+local function applySize(animate)
 	local h = minimized and BAR_H or DESIGN_H
-	ROOT.Size = UDim2.new(0, DESIGN_W*fitScale, 0, h*fitScale)
-	WIN.Size = UDim2.new(0, DESIGN_W, 0, h)
+	local rs = UDim2.new(0, DESIGN_W*fitScale, 0, h*fitScale)
+	local ws = UDim2.new(0, DESIGN_W, 0, h)
+	if animate then
+		tw(ROOT, 0.28, {Size = rs}, Enum.EasingStyle.Quint)
+		tw(WIN, 0.28, {Size = ws}, Enum.EasingStyle.Quint)
+	else
+		ROOT.Size = rs; WIN.Size = ws
+	end
 end
 local function centerWin()
 	ROOT.Position = UDim2.new(0.5, -DESIGN_W*fitScale/2, 0.5, -DESIGN_H*fitScale/2)
@@ -703,9 +719,26 @@ task.spawn(function()
 end)
 
 local hubOpen = false
+local hubAnimating = false
 local function toggleHub()
+	if hubAnimating then return end
+	hubAnimating = true
 	hubOpen = not hubOpen
-	ROOT.Visible = hubOpen
+	local base = ROOT.Position
+	local slide = UDim2.new(0, 0, 0, 22)
+	if hubOpen then
+		ROOT.Position = base + slide
+		ROOT.Visible = true
+		local t = tw(ROOT, 0.35, {Position = base}, Enum.EasingStyle.Back)
+		t.Completed:Connect(function() hubAnimating = false end)
+	else
+		local t = tw(ROOT, 0.22, {Position = base + slide}, Enum.EasingStyle.Quad, Enum.EasingDirection.In)
+		t.Completed:Connect(function()
+			ROOT.Visible = false
+			ROOT.Position = base
+			hubAnimating = false
+		end)
+	end
 end
 OB.MouseButton1Click:Connect(function()
 	if not obMoved then toggleHub() end
@@ -793,8 +826,13 @@ CONTENT.Visible = not minimized
 
 minBtn.MouseButton1Click:Connect(function()
 	minimized = not minimized
-	CONTENT.Visible = not minimized
-	applySize()
+	if minimized then
+		applySize(true)
+		task.delay(0.28, function() if minimized then CONTENT.Visible = false end end)
+	else
+		CONTENT.Visible = true
+		applySize(true)
+	end
 	State.set("minimized", minimized)
 end)
 
@@ -982,9 +1020,23 @@ local sbEmptyTitle = Lb("Search ScriptBlox", UDim2.new(1,0,0,24), UDim2.new(0,0,
 local sbEmptySub = Lb("Type a game name above and click Search", UDim2.new(1,0,0,18), UDim2.new(0,0,0.5,-14), T.text_sec, 10, Enum.Font.Gotham, sbEmpty, Enum.TextXAlignment.Center)
 Lb("or tap 🔥 for trending scripts", UDim2.new(1,0,0,16), UDim2.new(0,0,0.5,6), T.text_muted, 9, Enum.Font.Gotham, sbEmpty, Enum.TextXAlignment.Center)
 
+local emptyToken = 0
 local function setEmpty(icon, color, title, sub)
+	emptyToken = emptyToken + 1
+	local tok = emptyToken
 	sbEmptyIcon.Text = icon; sbEmptyIcon.TextColor3 = color
+	sbEmptyIcon.Rotation = 0
 	sbEmptyTitle.Text = title; sbEmptySub.Text = sub
+	if icon == "⏳" then
+		task.spawn(function()
+			while emptyToken == tok and sbEmptyIcon.Parent do
+				sbEmptyIcon.Rotation = 0
+				local t = tw(sbEmptyIcon, 1.2, {Rotation = 360}, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut)
+				t.Completed:Wait()
+			end
+			sbEmptyIcon.Rotation = 0
+		end)
+	end
 end
 
 local sbPag = Fr(T.bg_panel, UDim2.new(1,-20,0,38), UDim2.new(0,10,1,-44), sbloxPage, 6)
@@ -1044,14 +1096,22 @@ end)
 -- ═══════════════════════════════════════════════════════════════════════════
 -- PAGE SWITCHING
 -- ═══════════════════════════════════════════════════════════════════════════
+local currentPage
 local function setPage(name)
+	if currentPage == name then return end
+	local first = currentPage == nil
+	currentPage = name
 	local rx = name == "reigaX"
-	reigaXPage.Visible = rx
-	sbloxPage.Visible = not rx
-	tabReigaX.BackgroundColor3 = rx and T.accent or T.bg_card
-	tabReigaX.TextColor3 = rx and T.bg_dark or T.text_sec
-	tabSblox.BackgroundColor3 = rx and T.bg_card or T.purple
-	tabSblox.TextColor3 = rx and T.text_sec or Color3.new(1,1,1)
+	local shown = rx and reigaXPage or sbloxPage
+	local hidden = rx and sbloxPage or reigaXPage
+	hidden.Visible = false
+	shown.Visible = true
+	if not first then
+		shown.Position = UDim2.new(0, rx and -34 or 34, 0, 0)
+		tw(shown, 0.35, {Position = UDim2.new(0,0,0,0)}, Enum.EasingStyle.Quint)
+	end
+	tw(tabReigaX, 0.25, {BackgroundColor3 = rx and T.accent or T.bg_card, TextColor3 = rx and T.bg_dark or T.text_sec})
+	tw(tabSblox, 0.25, {BackgroundColor3 = rx and T.bg_card or T.purple, TextColor3 = rx and T.text_sec or Color3.new(1,1,1)})
 	sPage.Text = rx and "ReigaX" or "ScriptBlox"
 end
 tabReigaX.MouseButton1Click:Connect(function() setPage("reigaX") end)
@@ -1104,7 +1164,8 @@ local colorMap = {
 local function createToolCard(tool, order)
 	local accentColor = colorMap[tool.color] or T.accent
 
-	local card = Fr(T.bg_card, UDim2.new(0,0,0,0), UDim2.new(0,0,0,0), rxGrid, 8)
+	local card = Cg(T.bg_card, UDim2.new(0,0,0,0), UDim2.new(0,0,0,0), rxGrid, 8)
+	animIn(card, math.min((order-1)*0.05, 0.4))
 	card.LayoutOrder=order
 	card.ClipsDescendants=true
 	card.BackgroundTransparency=0.05
@@ -1198,7 +1259,7 @@ end
 
 local function refreshReigaX()
 	for _, c in ipairs(rxGrid:GetChildren()) do
-		if c:IsA("Frame") then c:Destroy() end
+		if c:IsA("GuiObject") then c:Destroy() end
 	end
 	local query = (rxSearchInput.Text or ""):lower()
 	local order, count = 0, 0
@@ -1223,9 +1284,15 @@ end))
 -- SCRIPTBLOX CARD
 -- ═══════════════════════════════════════════════════════════════════════════
 -- ═══════════════════════════════════════════════════════════════════════════
--- GAMBAR GAME (background tiap card ScriptBlox)
+-- GAMBAR GAME (di-load SEMUA dulu sebelum card muncul)
 -- ═══════════════════════════════════════════════════════════════════════════
 Sblox.img = Sblox.img or {}
+
+local THUMB_HOSTS = {"https://thumbnails.roblox.com", "https://thumbnails.roproxy.com"}
+
+local function imgKey(g)
+	return (tostring(g.gameId or g.imageUrl or "x"):gsub("%W", ""))
+end
 
 -- Script universal / non-game: tanpa gambar
 local function hasGameImage(item)
@@ -1236,46 +1303,145 @@ local function hasGameImage(item)
 	return type(g.imageUrl) == "string" and g.imageUrl ~= ""
 end
 
--- 1) icon game dari Roblox (MarketplaceService, tanpa file)
--- 2) fallback: download gambar dari ScriptBlox -> writefile -> getcustomasset
-local function resolveGameImage(g)
-	local key = tostring(g.gameId or g.imageUrl)
-	local cached = Sblox.img[key]
-	if cached ~= nil then return cached or nil end
+local function httpJson(url)
+	local body = Fallback.http(url)
+	if type(body) ~= "string" then return nil end
+	local c = body:sub(1,1)
+	if c ~= "{" and c ~= "[" then return nil end
+	local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
+	if ok and type(data) == "table" then return data end
+end
 
-	local result
+local function sniffExt(body)
+	if body:sub(2,4) == "PNG" then return "png" end
+	if body:byte(1) == 255 and body:byte(2) == 216 then return "jpg" end
+end
+
+local function cachedFile(key)
+	if not (isfile and getcustomasset) then return nil end
+	for _, ext in ipairs({"png", "jpg"}) do
+		local f = "ReigaXHub_img_"..key.."."..ext
+		local ok, ex = pcall(isfile, f)
+		if ok and ex then
+			local ok2, a = pcall(getcustomasset, f)
+			if ok2 and a then return a end
+		end
+	end
+end
+
+local function downloadImage(url, key)
+	if not (writefile and getcustomasset) then return nil end
+	local hit = cachedFile(key)
+	if hit then return hit end
+	local body = Fallback.http(url)
+	if type(body) ~= "string" or #body < 200 then return nil end
+	local ext = sniffExt(body)
+	if not ext then return nil end
+	local fname = "ReigaXHub_img_"..key.."."..ext
+	if not pcall(writefile, fname, body) then return nil end
+	local ok, a = pcall(getcustomasset, fname)
+	if ok and a then return a end
+end
+
+local function assetLoads(asset, timeout)
+	local probe = Instance.new("ImageLabel")
+	probe.Size = UDim2.new(0,2,0,2); probe.BackgroundTransparency = 1
+	probe.ImageTransparency = 1; probe.Parent = SG
+	probe.Image = asset
+	task.spawn(function()
+		pcall(function() game:GetService("ContentProvider"):PreloadAsync({probe}) end)
+	end)
+	local ok, t0 = false, tick()
+	while tick() - t0 < (timeout or 4) do
+		if probe.IsLoaded then ok = true; break end
+		task.wait(0.1)
+	end
+	probe:Destroy()
+	return ok
+end
+
+-- urutan: cache file -> Roblox thumbnail API -> gambar ScriptBlox -> rbxthumb -> icon marketplace
+local function resolveGameImage(g, thumbUrl)
+	local key = imgKey(g)
+	if Sblox.img[key] ~= nil then return Sblox.img[key] or nil end
 	local pid = tonumber(g.gameId)
-	if pid then
+	local result = cachedFile(key)
+
+	if not result and thumbUrl then result = downloadImage(thumbUrl, key) end
+
+	if not result and type(g.imageUrl) == "string" and g.imageUrl ~= "" then
+		local url = g.imageUrl
+		if url:sub(1,4) ~= "http" then
+			url = CONFIG.SBLOCK_PROXIES[1] .. (url:sub(1,1) == "/" and "" or "/") .. url
+		end
+		result = downloadImage(url, key)
+	end
+
+	if not result and pid then
+		local a = "rbxthumb://type=GameIcon&id="..pid.."&w=256&h=256"
+		if assetLoads(a, 4) then result = a end
+	end
+
+	if not result and pid then
 		local ok, info = pcall(function() return MarketplaceService:GetProductInfo(pid) end)
 		if ok and type(info) == "table" then
 			local icon = tonumber(info.IconImageAssetId)
-			if icon and icon > 0 then result = "rbxassetid://"..tostring(icon) end
+			if icon and icon > 0 then
+				local a = "rbxassetid://"..icon
+				if assetLoads(a, 4) then result = a end
+			end
 		end
-	end
-
-	if not result and type(g.imageUrl) == "string" and g.imageUrl ~= "" and writefile and getcustomasset then
-		pcall(function()
-			local url = g.imageUrl
-			if url:sub(1,4) ~= "http" then
-				url = CONFIG.SBLOCK_PROXIES[1] .. (url:sub(1,1) == "/" and "" or "/") .. url
-			end
-			local ext = url:match("%.(%a+)[%?#]?[^/%.]*$")
-			ext = ext and ext:lower()
-			if ext ~= "png" and ext ~= "jpg" and ext ~= "jpeg" then return end
-			local fname = "ReigaXHub_img_"..(key:gsub("%W", ""))..".".. ext
-			local exists = false
-			if isfile then exists = isfile(fname) end
-			if not exists then
-				local body = Fallback.http(url)
-				if type(body) ~= "string" or #body < 200 then return end
-				writefile(fname, body)
-			end
-			result = getcustomasset(fname)
-		end)
 	end
 
 	Sblox.img[key] = result or false
 	return result
+end
+
+-- Load semua gambar paralel, tunggu sampai selesai (max 12 detik)
+local function prepareImages(scripts)
+	local todo, seen, pids = {}, {}, {}
+	for _, item in ipairs(scripts) do
+		if hasGameImage(item) then
+			local key = imgKey(item.game)
+			if Sblox.img[key] == nil and not seen[key] then
+				seen[key] = true
+				table.insert(todo, item.game)
+				local pid = tonumber(item.game.gameId)
+				if pid then table.insert(pids, pid) end
+			end
+		end
+	end
+	if #todo == 0 then return end
+
+	-- 1 request batch buat semua icon (hindari rate limit)
+	local urlMap = {}
+	if #pids > 0 then
+		for _, host in ipairs(THUMB_HOSTS) do
+			local missing = {}
+			for _, pid in ipairs(pids) do
+				if not urlMap[pid] then table.insert(missing, tostring(pid)) end
+			end
+			if #missing == 0 then break end
+			local data = httpJson(host.."/v1/places/gameicons?placeIds="..table.concat(missing, ",").."&size=256x256&format=Png&isCircular=false")
+			if data and type(data.data) == "table" then
+				for _, row in ipairs(data.data) do
+					if type(row.imageUrl) == "string" and row.imageUrl ~= "" then
+						urlMap[tonumber(row.targetId)] = row.imageUrl
+					end
+				end
+			end
+		end
+	end
+
+	local pending = #todo
+	for _, g in ipairs(todo) do
+		task.spawn(function()
+			pcall(resolveGameImage, g, urlMap[tonumber(g.gameId)])
+			pending = pending - 1
+		end)
+	end
+	local t0 = tick()
+	while pending > 0 and tick() - t0 < 12 do task.wait(0.1) end
 end
 
 -- Label dengan shadow tipis (biar kebaca di atas gambar)
@@ -1289,22 +1455,21 @@ end
 
 local function createSbloxCard(item, order)
 	local accent = item.verified and T.green or T.purple
-	local withImg = hasGameImage(item)
 
-	local card = Fr(T.bg_card, UDim2.new(0,0,0,0), UDim2.new(0,0,0,0), sbGrid, 8)
-	card.LayoutOrder=order
-	card.ClipsDescendants=true
-	mkS(accent, 1, card).Transparency=0.45
+	local card = Cg(T.bg_card, UDim2.new(0,0,0,0), UDim2.new(0,0,0,0), sbGrid, 8)
+	card.LayoutOrder = order
+	mkS(accent, 1, card).Transparency = 0.45
 	gradient(card, {T.bg_card, T.bg_card2}, 135)
+	animIn(card, math.min((order - 1) * 0.04, 0.5))
 
-	-- background gambar game + overlay gelap biar teks kebaca
-	local bg, overlay
-	if withImg then
-		bg = Img(nil, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), card, Enum.ScaleType.Crop)
-		bg.ZIndex = 1; bg.ImageTransparency = 1; bg.Visible = false
-		mkC(8, bg)
-		overlay = Fr(Color3.fromRGB(2,8,26), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), card, 8)
-		overlay.ZIndex = 2; overlay.Visible = false
+	-- background gambar game (sudah ke-load semua sebelum card dibuat)
+	local bg
+	local imgAsset = hasGameImage(item) and Sblox.img[imgKey(item.game)] or nil
+	if imgAsset then
+		bg = Img(imgAsset, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), card, Enum.ScaleType.Crop)
+		bg.ZIndex = 1; bg.ImageTransparency = 0.05
+		local overlay = Fr(Color3.fromRGB(2,8,26), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), card)
+		overlay.ZIndex = 2
 		local og = Instance.new("UIGradient")
 		og.Rotation = 90
 		og.Transparency = NumberSequence.new({
@@ -1313,29 +1478,13 @@ local function createSbloxCard(item, order)
 			NumberSequenceKeypoint.new(1, 0.08),
 		})
 		og.Parent = overlay
-
-		task.spawn(function()
-			task.wait(((order - 1) % 15) * 0.06)
-			local asset = resolveGameImage(item.game)
-			if not asset or not bg.Parent then return end
-			bg.Image = asset
-			bg.Visible = true
-			local t0 = tick()
-			while bg.Parent and not bg.IsLoaded and tick() - t0 < 4 do task.wait(0.1) end
-			if bg.Parent and bg.IsLoaded then
-				overlay.Visible = true
-				tw(bg, 0.4, {ImageTransparency=0.05})
-			else
-				bg.Visible = false
-			end
-		end)
 	end
 
 	local bar = Fr(accent, UDim2.new(0,2,1,-10), UDim2.new(0,2,0,5), card, 1)
 	bar.ZIndex = 3
 
 	local badgeRow = Fr(T.bg_card, UDim2.new(1,-12,0,16), UDim2.new(0,8,0,6), card)
-	badgeRow.BackgroundTransparency=1; badgeRow.ZIndex = 3
+	badgeRow.BackgroundTransparency = 1; badgeRow.ZIndex = 3
 	local bx = 0
 	local function badge(txt, col)
 		Lb(txt, UDim2.new(0,14,1,0), UDim2.new(0,bx,0,0), col, 10, Enum.Font.GothamBold, badgeRow, Enum.TextXAlignment.Center)
@@ -1364,23 +1513,23 @@ local function createSbloxCard(item, order)
 	ShLb(gameName, UDim2.new(1,-14,0,14), UDim2.new(0,8,0,56), T.accent_glow, 7, Enum.Font.GothamBold, card, Enum.TextXAlignment.Left, false, 3)
 
 	local launchB = Bt("▶ Launch", UDim2.new(0.55,-9,0,22), UDim2.new(0,6,1,-28), T.green, Color3.new(1,1,1), 8, card)
-	launchB.BackgroundTransparency=0.1; launchB.ZIndex = 5
+	launchB.BackgroundTransparency = 0.1; launchB.ZIndex = 5
 	mkC(4, launchB); gradient(launchB, {T.green, GREEN_DARK}, 90)
 
 	local closeB = Bt("✕ Close", UDim2.new(0.45,-9,0,22), UDim2.new(0.55,3,1,-28), T.red, Color3.new(1,1,1), 8, card)
-	closeB.BackgroundTransparency=0.1; closeB.ZIndex = 5
+	closeB.BackgroundTransparency = 0.1; closeB.ZIndex = 5
 	mkC(4, closeB); gradient(closeB, {T.red, T.red_dark}, 90)
 
 	hover(card, function()
-		tw(card, 0.15, {BackgroundColor3=T.bg_hover})
-		if bg then tw(bg, 0.15, {ImageTransparency=0}) end
+		tw(card, 0.2, {BackgroundColor3 = T.bg_hover})
+		if bg then tw(bg, 0.2, {ImageTransparency = 0}) end
 	end, function()
-		tw(card, 0.15, {BackgroundColor3=T.bg_card})
-		if bg and bg.IsLoaded then tw(bg, 0.15, {ImageTransparency=0.05}) end
+		tw(card, 0.2, {BackgroundColor3 = T.bg_card})
+		if bg then tw(bg, 0.2, {ImageTransparency = 0.05}) end
 	end)
 	for _, b in ipairs({launchB, closeB}) do
-		hover(b, function() tw(b, 0.12, {BackgroundTransparency=0}) end,
-			function() tw(b, 0.12, {BackgroundTransparency=0.1}) end)
+		hover(b, function() tw(b, 0.12, {BackgroundTransparency = 0}) end,
+			function() tw(b, 0.12, {BackgroundTransparency = 0.1}) end)
 	end
 
 	local trackingId = "sblox_"..tostring(item.slug or item._id or ("idx_"..order))
@@ -1411,7 +1560,7 @@ local sbloxCurrentQuery, sbloxCurrentPage, sbloxTotalPages, sbloxLoading = "", 1
 
 local function clearSbGrid()
 	for _, c in ipairs(sbGrid:GetChildren()) do
-		if c:IsA("Frame") then c:Destroy() end
+		if c:IsA("GuiObject") then c:Destroy() end
 	end
 end
 
@@ -1421,6 +1570,7 @@ local function renderSbloxGrid(results)
 		sbGrid.Visible = false; sbEmpty.Visible = true; sbPag.Visible = false
 		return
 	end
+	emptyToken = emptyToken + 1
 	sbGrid.Visible = true; sbEmpty.Visible = false
 	sbPag.Visible = sbloxTotalPages > 1
 	sbGrid.CanvasPosition = Vector2.new(0,0)
@@ -1444,19 +1594,37 @@ local function showSbloxError(title, sub)
 end
 
 local function handleSbloxResult(data, kind)
-	sbloxLoading = false
 	if not data or type(data.result) ~= "table" then
+		sbloxLoading = false
 		showSbloxError(kind.." failed", "Cek koneksi / executor harus support request atau HttpGet")
 		return
 	end
 	local scripts = data.result.scripts or {}
 	sbloxTotalPages = data.result.totalPages or 1
 	if #scripts == 0 then
+		sbloxLoading = false
 		showSbloxError("No scripts found", "Coba kata kunci lain")
 		return
 	end
+
+	setEmpty("⏳", T.yellow, "Loading images...", #scripts.." scripts")
+	pcall(prepareImages, scripts)
+	sbloxLoading = false
+
+	local games, imgs = 0, 0
+	for _, item in ipairs(scripts) do
+		if hasGameImage(item) then
+			games = games + 1
+			if Sblox.img[imgKey(item.game)] then imgs = imgs + 1 end
+		end
+	end
+
 	renderSbloxGrid(scripts)
-	showToast("ScriptBlox", kind..": "..#scripts.." scripts", "success")
+	showToast("ScriptBlox", kind..": "..#scripts.." scripts • "..imgs.."/"..games.." images", "success")
+	if games > 0 and imgs == 0 then
+		local why = (writefile and getcustomasset) and "HTTP ke Roblox/ScriptBlox gagal" or "Executor tidak support writefile/getcustomasset"
+		showToast("Images", why, "warn")
+	end
 end
 
 local function doSbloxSearch(query, page)
