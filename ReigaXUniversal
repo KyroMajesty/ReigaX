@@ -1,6 +1,7 @@
 -- ═══════════════════════════════════════════════════════════════════════════
--- ReigaX Universal Hub v5.3 (FULL)
--- Dual Page • 16:9 • Square Logo • Game Image Cards • Blue Theme • Smooth Animations
+-- ReigaX Universal Hub v5.4 (FULL)
+-- Quad Page • 16:9 • Square Logo • Game Image Cards • Blue Theme
+-- + PlayerHistory (Remote / UI / Value Detector — Terpisah & Spam Blocked)
 -- ═══════════════════════════════════════════════════════════════════════════
 
 local Players = game:GetService("Players")
@@ -17,7 +18,7 @@ local LP = Players.LocalPlayer
 -- CONFIG
 -- ═══════════════════════════════════════════════════════════════════════════
 local CONFIG = {
-	VERSION = "5.3",
+	VERSION = "5.4",
 	LOGO_IDS = {
 		"rbxassetid://136186573666",
 		"rbxassetid://91664293814404",
@@ -214,9 +215,7 @@ local function Cg(bg,sz,pos,par,cr)
 	local f=Instance.new("Frame");f.BackgroundColor3=bg;f.Size=sz;f.Position=pos
 	f.BorderSizePixel=0;f.Parent=par;if cr and cr>0 then mkC(cr,f) end;return f
 end
-local function animIn(card, delay)
-	-- Tanpa fade: kartu langsung tampil penuh (fade sebelumnya bikin kartu terlihat gelap/redup)
-end
+local function animIn(card, delay) end
 local function getViewport()
 	local cam = Workspace.CurrentCamera
 	if cam then
@@ -337,7 +336,7 @@ end
 pcall(showLoading)
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- TOAST (stacking rapi)
+-- TOAST
 -- ═══════════════════════════════════════════════════════════════════════════
 local TOAST_SG = Instance.new("ScreenGui")
 TOAST_SG.Name="ReigaXHubToast";TOAST_SG.ResetOnSpawn=false;TOAST_SG.DisplayOrder=500
@@ -453,7 +452,7 @@ function URL.clear_cache()
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- TOOL UI TRACKING (Close button)
+-- TOOL UI TRACKING
 -- ═══════════════════════════════════════════════════════════════════════════
 local toolInstances = {}
 local loadingTools = {}
@@ -517,7 +516,7 @@ local function hasRunning(id)
 end
 
 -- ═══════════════════════════════════════════════════════════════════════════
--- SCRIPTBLOX API (tanpa API key)
+-- SCRIPTBLOX API
 -- ═══════════════════════════════════════════════════════════════════════════
 local Sblox = {cache = {}}
 
@@ -585,9 +584,7 @@ SG.Name="ReigaXHub";SG.ResetOnSpawn=false;SG.DisplayOrder=30
 SG.ZIndexBehavior=Enum.ZIndexBehavior.Sibling
 SG.Parent=guiParent()
 
--- ═══════════════════════════════════════════════════════════════════════════
--- FLOATING BUTTON (KOTAK)
--- ═══════════════════════════════════════════════════════════════════════════
+-- FLOATING BUTTON
 local OB = Bt("", UDim2.new(0,54,0,54), UDim2.new(0,14,0.5,-27), T.bg_panel, T.text, 20, SG)
 OB.ZIndex=10; mkC(10,OB)
 local obStr = mkS(T.accent, 2, OB); obStr.Transparency=0.3
@@ -651,11 +648,7 @@ ConnPool.track(UIS.InputChanged:Connect(function(i)
 	end
 end))
 
--- ═══════════════════════════════════════════════════════════════════════════
--- MAIN WINDOW (16:9)
--- ROOT = pembungkus (ukuran asli pixel, ikut di-drag)
--- WIN  = jendela desain 720x405, di-scale pakai UIScale
--- ═══════════════════════════════════════════════════════════════════════════
+-- MAIN WINDOW
 local DESIGN_W, DESIGN_H, BAR_H = 720, 405, 44
 
 local function calcScale()
@@ -741,9 +734,7 @@ OB.MouseButton1Click:Connect(function()
 	if not obMoved then toggleHub() end
 end)
 
--- ═══════════════════════════════════════════════════════════════════════════
 -- TITLE BAR
--- ═══════════════════════════════════════════════════════════════════════════
 local TB = Fr(T.bg_panel, UDim2.new(1,0,0,BAR_H), UDim2.new(0,0,0,0), WIN)
 mkC(16, TB)
 Fr(T.bg_panel, UDim2.new(1,0,0,18), UDim2.new(0,0,1,-18), TB)
@@ -786,7 +777,6 @@ end
 hover(closeBtn, function() tw(closeBtn, 0.12, {BackgroundColor3=Color3.fromRGB(210,65,95)}) end,
 	function() tw(closeBtn, 0.12, {BackgroundColor3=Color3.fromRGB(170,50,80)}) end)
 
--- Drag window
 local function isOverBtn(pos)
 	for _, b in ipairs({gearBtn, minBtn, closeBtn}) do
 		local ap, asz = b.AbsolutePosition, b.AbsoluteSize
@@ -814,9 +804,7 @@ ConnPool.track(UIS.InputChanged:Connect(function(i)
 	ROOT.Position = UDim2.new(mfP0.X.Scale, mfP0.X.Offset+d.X, mfP0.Y.Scale, mfP0.Y.Offset+d.Y)
 end))
 
--- ═══════════════════════════════════════════════════════════════════════════
 -- CONTENT
--- ═══════════════════════════════════════════════════════════════════════════
 local CONTENT = Fr(T.bg_main, UDim2.new(1,0,1,-BAR_H), UDim2.new(0,0,0,BAR_H), WIN)
 CONTENT.BackgroundTransparency=1
 CONTENT.Visible = not minimized
@@ -832,6 +820,9 @@ minBtn.MouseButton1Click:Connect(function()
 	end
 	State.set("minimized", minimized)
 end)
+
+-- PlayerHistory state early-declared so close confirm can cleanup
+local PH_CLEANUP = nil
 
 -- Close confirm
 local confirmShowing=false
@@ -859,6 +850,7 @@ local function showCloseConfirm()
 	tw(CD, 0.35, {Size=UDim2.new(0,280,0,140), Position=UDim2.new(0.5,-140,0.5,-70)}, Enum.EasingStyle.Back)
 
 	YesB.MouseButton1Click:Connect(function()
+		if PH_CLEANUP then pcall(PH_CLEANUP) end
 		for id in pairs(toolInstances) do closeToolUI(id, nil, true) end
 		pcall(function() SG:Destroy() end)
 		pcall(function() TOAST_SG:Destroy() end)
@@ -874,7 +866,7 @@ local function showCloseConfirm()
 end
 closeBtn.MouseButton1Click:Connect(showCloseConfirm)
 
--- Modal helper (dipakai Add Tool & Settings)
+-- Modal helper
 local function openModal(titleTxt, w, h)
 	local backdrop = Fr(Color3.fromRGB(0,6,20), UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), SG)
 	backdrop.BackgroundTransparency=1; backdrop.ZIndex=59; backdrop.Active=true
@@ -905,26 +897,24 @@ local function openModal(titleTxt, w, h)
 	return modal, close
 end
 
--- ═══════════════════════════════════════════════════════════════════════════
 -- TABS + PAGES
--- ═══════════════════════════════════════════════════════════════════════════
 local TAB_ROW = Fr(T.bg_panel, UDim2.new(1,0,0,34), UDim2.new(0,0,0,0), CONTENT)
 TAB_ROW.BackgroundTransparency = 1
 Fr(T.border, UDim2.new(1,-20,0,1), UDim2.new(0,10,1,-1), TAB_ROW).BackgroundTransparency = 0.5
 
-local tabReigaX = Bt("📡 ReigaX", UDim2.new(0.3333,-10,1,-6), UDim2.new(0,6,0,4), T.bg_card, T.text_sec, 10, TAB_ROW)
+local tabReigaX = Bt("📡 ReigaX", UDim2.new(0.25,-8,1,-6), UDim2.new(0,4,0,4), T.bg_card, T.text_sec, 9, TAB_ROW)
 mkC(6, tabReigaX)
-local tabSblox = Bt("🌐 ScriptBlox", UDim2.new(0.3333,-10,1,-6), UDim2.new(0.3333,2,0,4), T.bg_card, T.text_sec, 10, TAB_ROW)
+local tabSblox = Bt("🌐 ScriptBlox", UDim2.new(0.25,-8,1,-6), UDim2.new(0.25,2,0,4), T.bg_card, T.text_sec, 9, TAB_ROW)
 mkC(6, tabSblox)
-local tabExec = Bt("⌨ Execute", UDim2.new(0.3333,-10,1,-6), UDim2.new(0.6666,-2,0,4), T.bg_card, T.text_sec, 10, TAB_ROW)
+local tabExec = Bt("⌨ Execute", UDim2.new(0.25,-8,1,-6), UDim2.new(0.5,0,0,4), T.bg_card, T.text_sec, 9, TAB_ROW)
 mkC(6, tabExec)
+local tabPH = Bt("📜 History", UDim2.new(0.25,-8,1,-6), UDim2.new(0.75,-2,0,4), T.bg_card, T.text_sec, 9, TAB_ROW)
+mkC(6, tabPH)
 
 local PAGE_AREA = Fr(T.bg_main, UDim2.new(1,0,1,-68), UDim2.new(0,0,0,34), CONTENT)
 PAGE_AREA.BackgroundTransparency=1
 
--- ═══════════════════════════════════════════════════════════════════════════
 -- PAGE: REIGAX
--- ═══════════════════════════════════════════════════════════════════════════
 local reigaXPage = Fr(T.bg_main, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), PAGE_AREA)
 reigaXPage.BackgroundTransparency=1
 
@@ -967,9 +957,7 @@ local rxCountLbl = Lb("0 tools", UDim2.new(0,120,1,0), UDim2.new(0,10,0,0), T.te
 local rxAddBtn = Bt("+ Add Tool", UDim2.new(0,90,1,-6), UDim2.new(1,-96,0,3), T.accent, Color3.new(1,1,1), 9, rxFooter)
 mkC(5, rxAddBtn); gradient(rxAddBtn, {T.accent, T.accent_dim}, 90)
 
--- ═══════════════════════════════════════════════════════════════════════════
 -- PAGE: SCRIPTBLOX
--- ═══════════════════════════════════════════════════════════════════════════
 local sbloxPage = Fr(T.bg_main, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), PAGE_AREA)
 sbloxPage.BackgroundTransparency=1
 sbloxPage.Visible = false
@@ -1011,7 +999,6 @@ do
 	gl.Parent=sbGrid
 end
 
--- Empty state (script TIDAK muncul sebelum search)
 local sbEmpty = Fr(T.bg_main, UDim2.new(1,-20,1,-98), UDim2.new(0,10,0,46), sbloxPage)
 sbEmpty.BackgroundTransparency=1
 local sbEmptyIcon = Lb("🌐", UDim2.new(1,0,0,60), UDim2.new(0,0,0.3,-30), T.purple, 44, Enum.Font.GothamBold, sbEmpty, Enum.TextXAlignment.Center)
@@ -1048,9 +1035,7 @@ local sbPageLbl = Lb("Page 1 / 1", UDim2.new(1,-100,1,0), UDim2.new(0,50,0,0), T
 local sbNextBtn = Bt("▶", UDim2.new(0,44,1,-6), UDim2.new(1,-48,0,3), T.bg_card, T.text_sec, 12, sbPag)
 mkC(4, sbNextBtn)
 
--- ═══════════════════════════════════════════════════════════════════════════
 -- STATUS BAR
--- ═══════════════════════════════════════════════════════════════════════════
 local STATUSBAR = Fr(T.bg_panel, UDim2.new(1,-20,0,28), UDim2.new(0,10,1,-34), CONTENT, 6)
 mkS(T.border, 1, STATUSBAR).Transparency=0.5
 gradient(STATUSBAR, {T.bg_panel, T.bg_dark}, 0)
@@ -1092,18 +1077,12 @@ task.spawn(function()
 	end
 end)
 
--- ═══════════════════════════════════════════════════════════════════════════
--- PAGE SWITCHING
--- ═══════════════════════════════════════════════════════════════════════════
-local executePage
-do
-	-- ═══════════════════════════════════════════════════════════════════════
-	-- PAGE: EXECUTE (multi-script editor + output console)
-	-- ═══════════════════════════════════════════════════════════════════════
-	executePage = Fr(T.bg_main, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), PAGE_AREA)
-	executePage.BackgroundTransparency = 1
-	executePage.Visible = false
+-- PAGE: EXECUTE
+local executePage = Fr(T.bg_main, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), PAGE_AREA)
+executePage.BackgroundTransparency = 1
+executePage.Visible = false
 
+do
 	local MAX_PAGES = 10
 	local EX = {
 		KEY = "exec_saved", threads = {}, history = {}, lastCursor = 1, logLines = {},
@@ -1124,7 +1103,6 @@ do
 		return esc(text)
 	end
 
-	-- Tokenizer sederhana untuk syntax highlight Lua
 	local function highlight(src)
 		local out, i, n = {}, 1, #src
 		while i <= n do
@@ -1170,7 +1148,6 @@ do
 		return table.concat(out)
 	end
 
-	-- Helper toolbar
 	local function makeRow(y, h)
 		local sc = Instance.new("ScrollingFrame")
 		sc.Position = UDim2.new(0,10,0,y); sc.Size = UDim2.new(1,-20,0,h)
@@ -1193,7 +1170,6 @@ do
 	local toolbar = makeRow(6, 30)
 	local pageBar = makeRow(40, 26)
 
-	-- Editor
 	local ED_TOP = 72
 	local editorFrame = Fr(T.bg_input, UDim2.new(1,-20,0.5,-ED_TOP), UDim2.new(0,10,0,ED_TOP), executePage, 8)
 	mkS(T.border, 1, editorFrame).Transparency = 0
@@ -1242,7 +1218,6 @@ do
 		if box.CursorPosition > 0 then EX.lastCursor = box.CursorPosition end
 	end)
 
-	-- Console output
 	local conFrame = Fr(T.bg_input, UDim2.new(1,-20,0.5,-12), UDim2.new(0,10,0.5,6), executePage, 8)
 	mkS(T.border, 1, conFrame).Transparency = 0
 	Lb("🖥 Output", UDim2.new(1,-90,0,18), UDim2.new(0,8,0,2), T.accent, 9, Enum.Font.GothamBold, conFrame)
@@ -1271,7 +1246,6 @@ do
 		showToast("Execute", "Output dibersihkan", "success")
 	end)
 
-	-- History & insert
 	local function pushHistory()
 		table.insert(EX.history, box.Text)
 		if #EX.history > 60 then table.remove(EX.history, 1) end
@@ -1283,10 +1257,7 @@ do
 		EX.lastCursor = pos + #s
 	end
 
-	-- ── Multi-page management ─────────────────────────────────────────────
-	local function saveCur()
-		EX.pages[EX.cur].code = box.Text
-	end
+	local function saveCur() EX.pages[EX.cur].code = box.Text end
 
 	local pageBtns = {}
 	local rebuildPageBar
@@ -1302,8 +1273,7 @@ do
 
 	local function addPage()
 		if #EX.pages >= MAX_PAGES then
-			showToast("Execute", "Maksimal "..MAX_PAGES.." script", "warn")
-			return
+			showToast("Execute", "Maksimal "..MAX_PAGES.." script", "warn"); return
 		end
 		saveCur()
 		EX.counter = EX.counter + 1
@@ -1317,10 +1287,8 @@ do
 
 	local function deletePage()
 		if #EX.pages <= 1 then
-			EX.pages[1].code = ""
-			box.Text = ""
-			showToast("Execute", "Script dikosongkan", "success")
-			return
+			EX.pages[1].code = ""; box.Text = ""
+			showToast("Execute", "Script dikosongkan", "success"); return
 		end
 		table.remove(EX.pages, EX.cur)
 		if EX.cur > #EX.pages then EX.cur = #EX.pages end
@@ -1345,7 +1313,6 @@ do
 		table.insert(pageBtns, rowBtn(pageBar, ord, "+ New", 56, T.green, Color3.new(1,1,1), addPage))
 	end
 
-	-- ── Run / Stop ────────────────────────────────────────────────────────
 	local function compile(code, label)
 		local fn, err = loadstring(code)
 		if not fn then
@@ -1370,8 +1337,7 @@ do
 	local function spawnScript(code, label)
 		local fn = compile(code, label)
 		if not fn then
-			showToast("Execute", label..": syntax error", "error")
-			return
+			showToast("Execute", label..": syntax error", "error"); return
 		end
 		logOut("▶ ["..label.."] running...", SYN.info)
 		showToast("Execute", "Menjalankan "..label.."...", "info")
@@ -1393,9 +1359,7 @@ do
 	local function runCode()
 		saveCur()
 		local p = EX.pages[EX.cur]
-		if p.code:match("^%s*$") then
-			showToast("Execute", "Editor masih kosong", "warn"); return
-		end
+		if p.code:match("^%s*$") then showToast("Execute", "Editor masih kosong", "warn"); return end
 		spawnScript(p.code, p.name)
 	end
 
@@ -1427,7 +1391,6 @@ do
 		end
 	end
 
-	-- ── Save / Load snippet ───────────────────────────────────────────────
 	local function savedList() return State.get(EX.KEY, {}) end
 	local openLoad
 	openLoad = function()
@@ -1470,7 +1433,6 @@ do
 		end
 	end
 
-	-- ── Toolbar ───────────────────────────────────────────────────────────
 	local o1 = 0
 	local function n1() o1 = o1 + 1; return o1 end
 	rowBtn(toolbar, n1(), "▶ Execute", 92, T.green, Color3.new(1,1,1), runCode)
@@ -1482,29 +1444,17 @@ do
 	end)
 	rowBtn(toolbar, n1(), "↶ Undo", 60, T.bg_card2, T.text, function()
 		local prev = table.remove(EX.history)
-		if prev then
-			box.Text = prev
-			showToast("Execute", "Undo berhasil", "success")
-		else
-			showToast("Execute", "Tidak ada history", "info")
-		end
+		if prev then box.Text = prev; showToast("Execute", "Undo berhasil", "success")
+		else showToast("Execute", "Tidak ada history", "info") end
 	end)
 	rowBtn(toolbar, n1(), "📋 Copy", 60, T.accent_dim, Color3.new(1,1,1), function()
-		if setclipboard then
-			setclipboard(box.Text)
-			showToast("Execute", "Disalin ke clipboard", "success")
-		else
-			showToast("Execute", "setclipboard tidak didukung", "error")
-		end
+		if setclipboard then setclipboard(box.Text); showToast("Execute", "Disalin ke clipboard", "success")
+		else showToast("Execute", "setclipboard tidak didukung", "error") end
 	end)
 	rowBtn(toolbar, n1(), "📥 Paste", 60, T.accent_dim, Color3.new(1,1,1), function()
 		local c = getclipboard and getclipboard()
-		if type(c) == "string" then
-			insertText(c)
-			showToast("Execute", "Ditempel dari clipboard", "success")
-		else
-			showToast("Execute", "Clipboard kosong / tidak didukung", "error")
-		end
+		if type(c) == "string" then insertText(c); showToast("Execute", "Ditempel dari clipboard", "success")
+		else showToast("Execute", "Clipboard kosong / tidak didukung", "error") end
 	end)
 	rowBtn(toolbar, n1(), "💾 Save", 60, GREEN_DARK, Color3.new(1,1,1), function()
 		local list = savedList()
@@ -1518,19 +1468,493 @@ do
 		edScroll.CanvasPosition = Vector2.new(0,0)
 	end)
 
-	-- Init
 	box.Text = EX.pages[1].code
 	rebuildPageBar()
 	refreshEditor()
 end
 
+-- ═══════════════════════════════════════════════════════════════════════════
+-- PAGE: PLAYER HISTORY (Remote / UI / Value — Terpisah + Spam Block)
+-- ═══════════════════════════════════════════════════════════════════════════
+local playerHistoryPage = Fr(T.bg_main, UDim2.new(1,0,1,0), UDim2.new(0,0,0,0), PAGE_AREA)
+playerHistoryPage.BackgroundTransparency = 1
+playerHistoryPage.Visible = false
 
+local PH = {
+	sub = "remotes",
+	remote = {
+		enabled=false, block=false, logs={}, max=250,
+		counts={}, seen={}, conns={}, metaHooked=nil,
+		spamWindow=1.0, spamThreshold=8, total=0, blocked=0,
+	},
+	ui    = { enabled=false, logs={}, max=250, tracked={}, conns={}, total=0 },
+	value = { enabled=false, logs={}, max=250, tracked={}, conns={}, total=0 },
+}
+
+local renderPH
+
+local function fmtArg(v, depth)
+	depth = depth or 0
+	if depth > 2 then return "..." end
+	local t = typeof(v)
+	if t == "string" then
+		if #v > 60 then return '"'..v:sub(1,60)..'..."' end
+		return '"'..v..'"'
+	elseif t == "number" then
+		if v ~= v then return "nan" end
+		if v == math.huge then return "inf" end
+		if v == -math.huge then return "-inf" end
+		return tostring(v)
+	elseif t == "boolean" or t == "nil" then
+		return tostring(v)
+	elseif t == "Instance" then
+		return v:GetFullName()
+	elseif t == "Vector3" or t == "Vector2" or t == "CFrame"
+		or t == "Color3" or t == "UDim2" or t == "UDim"
+		or t == "BrickColor" or t == "Rect" then
+		return tostring(v)
+	elseif t == "table" then
+		local parts, i = {}, 0
+		for _, v2 in pairs(v) do
+			i = i + 1
+			if i > 4 then parts[#parts+1] = "..."; break end
+			parts[#parts+1] = fmtArg(v2, depth+1)
+		end
+		return "{"..table.concat(parts, ", ").."}"
+	elseif t == "function" then return "<function>"
+	elseif t == "thread" then return "<thread>"
+	end
+	return "<"..t..">"
+end
+
+local function fmtArgs(args)
+	local parts = {}
+	for i = 1, #args do
+		if i > 6 then parts[#parts+1] = "..."; break end
+		parts[#parts+1] = fmtArg(args[i])
+	end
+	return #parts == 0 and "(no args)" or table.concat(parts, ", ")
+end
+
+local function getCaller()
+	if getcallingscript then
+		local ok, sc = pcall(getcallingscript)
+		if ok and typeof(sc) == "Instance" then return sc:GetFullName() end
+	end
+end
+
+local function checkSpam(remote)
+	local now = tick()
+	local c = PH.remote.counts[remote]
+	if not c then
+		c = {n=0, t0=now, blocked=false}
+		PH.remote.counts[remote] = c
+	end
+	if now - c.t0 > PH.remote.spamWindow then
+		c.n = 0; c.t0 = now; c.blocked = false
+	end
+	c.n = c.n + 1
+	if c.n > PH.remote.spamThreshold then
+		PH.remote.blocked = PH.remote.blocked + 1
+		if not c.blocked then
+			c.blocked = true
+			task.spawn(function()
+				showToast("Spam Blocked", remote.Name.." × "..c.n.."/s", "warn")
+			end)
+		end
+		return true
+	end
+	return false
+end
+
+local function logRemote(remote, args, dir, caller)
+	PH.remote.total = PH.remote.total + 1
+	table.insert(PH.remote.logs, 1, {
+		name=remote.Name, path=remote:GetFullName(), dir=dir,
+		args=args, argStr=fmtArgs(args), caller=caller, time=tick(),
+	})
+	if #PH.remote.logs > PH.remote.max then table.remove(PH.remote.logs, #PH.remote.logs) end
+	if renderPH then renderPH() end
+end
+
+-- HEADER
+local phHeader = Fr(T.bg_panel, UDim2.new(1,-20,0,42), UDim2.new(0,10,0,6), playerHistoryPage, 8)
+mkS(T.purple, 1, phHeader).Transparency = 0.5
+gradient(phHeader, {T.bg_card, T.bg_panel}, 90)
+
+Lb("📜 Player History", UDim2.new(1,-100,0,16), UDim2.new(0,10,0,4), T.purple, 12, Enum.Font.GothamBold, phHeader)
+Lb("Remotes • UI changes • value increases", UDim2.new(1,-100,0,12), UDim2.new(0,10,0,22), T.text_sec, 8, Enum.Font.Gotham, phHeader)
+
+local phDot = Fr(T.red, UDim2.new(0,8,0,8), UDim2.new(1,-90,0.5,-4), phHeader, 4)
+local phStatusLbl = Lb("OFF", UDim2.new(0,80,0,12), UDim2.new(1,-80,0.5,-6), T.red, 9, Enum.Font.GothamBold, phHeader, Enum.TextXAlignment.Right)
+
+local function refreshPHStatus()
+	local any = PH.remote.enabled or PH.ui.enabled or PH.value.enabled
+	phDot.BackgroundColor3 = any and T.green or T.red
+	phStatusLbl.Text = any and "ACTIVE" or "OFF"
+	phStatusLbl.TextColor3 = any and T.green or T.red
+end
+
+-- SUB-TABS
+local phSubRow = Fr(T.bg_panel, UDim2.new(1,-20,0,28), UDim2.new(0,10,0,52), playerHistoryPage, 6)
+phSubRow.BackgroundTransparency = 1
+
+local subBtns = {}
+local refreshList
+
+local function setPHSub(sub)
+	PH.sub = sub
+	for k, v in pairs(subBtns) do
+		local on = k == sub
+		tw(v.btn, 0.15, {
+			BackgroundColor3 = on and v.color or T.bg_card,
+			TextColor3 = on and (k == "remotes" and T.bg_dark or Color3.new(1,1,1)) or T.text_sec,
+		})
+	end
+	if refreshList then refreshList() end
+end
+
+local function makeSubBtn(txt, sub, x, w, color)
+	local b = Bt(txt, UDim2.new(0,w,1,-4), UDim2.new(0,x,0,2), T.bg_card, T.text_sec, 9, phSubRow)
+	mkC(5, b)
+	subBtns[sub] = {btn=b, color=color}
+	b.MouseButton1Click:Connect(function() setPHSub(sub) end)
+end
+
+makeSubBtn("📡 Remotes", "remotes", 0, 100, T.accent)
+makeSubBtn("🖼 UI", "ui", 106, 90, T.orange)
+makeSubBtn("🔢 Values", "values", 202, 90, T.green)
+
+-- CONTROL BAR
+local phCtrl = Fr(T.bg_panel, UDim2.new(1,-20,0,32), UDim2.new(0,10,0,84), playerHistoryPage, 6)
+mkS(T.border, 1, phCtrl).Transparency = 0.5
+
+local phStartBtn = Bt("▶ Start", UDim2.new(0,68,0,22), UDim2.new(0,6,0.5,-11), T.green, Color3.new(1,1,1), 9, phCtrl)
+mkC(4, phStartBtn); gradient(phStartBtn, {T.green, GREEN_DARK}, 90)
+
+local phStopBtn = Bt("■ Stop", UDim2.new(0,60,0,22), UDim2.new(0,78,0.5,-11), T.red, Color3.new(1,1,1), 9, phCtrl)
+mkC(4, phStopBtn); gradient(phStopBtn, {T.red, T.red_dark}, 90)
+
+local phBlockBtn = Bt("🛡 OFF", UDim2.new(0,74,0,22), UDim2.new(0,142,0.5,-11), T.bg_card, T.text_sec, 8, phCtrl)
+mkC(4, phBlockBtn)
+
+local phClearBtn = Bt("🧹 Clear", UDim2.new(0,58,0,22), UDim2.new(1,-64,0.5,-11), T.orange, Color3.new(1,1,1), 9, phCtrl)
+mkC(4, phClearBtn)
+
+-- STATS
+local phStats = Fr(T.bg_panel, UDim2.new(1,-20,0,20), UDim2.new(0,10,0,120), playerHistoryPage, 6)
+mkS(T.border, 1, phStats).Transparency = 0.5
+
+local phTotalLbl = Lb("0 events", UDim2.new(0,120,1,0), UDim2.new(0,8,0,0), T.text, 8, Enum.Font.GothamBold, phStats)
+local phBlockedLbl = Lb("0 blocked", UDim2.new(0,120,1,0), UDim2.new(0,130,0,0), T.red, 8, Enum.Font.Gotham, phStats)
+
+-- LOG AREA
+local phLogFrame = Fr(T.bg_input, UDim2.new(1,-20,1,-146), UDim2.new(0,10,0,144), playerHistoryPage, 8)
+mkS(T.border, 1, phLogFrame).Transparency = 0.5
+
+local phScroll = Instance.new("ScrollingFrame")
+phScroll.Size = UDim2.new(1,0,1,0)
+phScroll.BackgroundTransparency = 1
+phScroll.BorderSizePixel = 0
+phScroll.ScrollBarThickness = 4
+phScroll.ScrollBarImageColor3 = T.accent
+phScroll.CanvasSize = UDim2.new(0,0,0,0)
+phScroll.AutomaticCanvasSize = Enum.AutomaticSize.Y
+phScroll.Parent = phLogFrame
+
+local phList = Instance.new("UIListLayout")
+phList.SortOrder = Enum.SortOrder.LayoutOrder
+phList.Padding = UDim.new(0,4)
+phList.Parent = phScroll
+local phPad = Instance.new("UIPadding")
+phPad.PaddingLeft = UDim.new(0,4); phPad.PaddingRight = UDim.new(0,4)
+phPad.PaddingTop = UDim.new(0,4); phPad.PaddingBottom = UDim.new(0,4)
+phPad.Parent = phScroll
+
+local function clearPHList()
+	for _, c in ipairs(phScroll:GetChildren()) do
+		if c:IsA("GuiObject") then c:Destroy() end
+	end
+end
+
+local function makePHEmpty(msg, col)
+	Lb(msg, UDim2.new(1,0,0,20), UDim2.new(0,0,0,10), col or T.text_muted, 9, Enum.Font.Gotham, phScroll, Enum.TextXAlignment.Center).LayoutOrder = 0
+end
+
+local function renderRemoteEntry(entry, order)
+	local isIn = entry.dir == "in"
+	local accent = isIn and T.accent or T.green
+	local card = Fr(T.bg_card, UDim2.new(1,0,0,54), UDim2.new(0,0,0,0), phScroll, 6)
+	card.LayoutOrder = order
+	mkS(accent, 1, card).Transparency = 0.6
+	Fr(accent, UDim2.new(0,3,1,-8), UDim2.new(0,3,0,4), card, 1)
+
+	Lb((isIn and "⬇ " or "⬆ ")..entry.name, UDim2.new(1,-80,0,14), UDim2.new(0,10,0,3), T.text, 9, Enum.Font.GothamBold, card)
+	Lb(entry.argStr, UDim2.new(1,-14,0,14), UDim2.new(0,10,0,19), T.text_sec, 8, Enum.Font.Code, card)
+
+	local meta = "🕒 "..string.format("%.1fs", tick() - entry.time)
+	if entry.caller then
+		local short = entry.caller
+		if #short > 40 then short = "..."..short:sub(-37) end
+		meta = meta.."  •  📜 "..short
+	end
+	Lb(meta, UDim2.new(1,-14,0,12), UDim2.new(0,10,0,35), T.text_muted, 7, Enum.Font.Gotham, card)
+end
+
+local function renderUIEntry(entry, order)
+	local card = Fr(T.bg_card, UDim2.new(1,0,0,48), UDim2.new(0,0,0,0), phScroll, 6)
+	card.LayoutOrder = order
+	mkS(T.orange, 1, card).Transparency = 0.6
+	Fr(T.orange, UDim2.new(0,3,1,-8), UDim2.new(0,3,0,4), card, 1)
+
+	Lb(entry.name, UDim2.new(1,-80,0,14), UDim2.new(0,10,0,3), T.text, 9, Enum.Font.GothamBold, card)
+	Lb(entry.prop.." → "..tostring(entry.value), UDim2.new(1,-14,0,14), UDim2.new(0,10,0,19), T.orange, 8, Enum.Font.Code, card)
+	Lb("🕒 "..string.format("%.1fs", tick() - entry.time).."  •  "..entry.path:sub(-40),
+		UDim2.new(1,-14,0,12), UDim2.new(0,10,0,30), T.text_muted, 7, Enum.Font.Gotham, card)
+end
+
+local function renderValueEntry(entry, order)
+	local card = Fr(T.bg_card, UDim2.new(1,0,0,48), UDim2.new(0,0,0,0), phScroll, 6)
+	card.LayoutOrder = order
+	mkS(T.green, 1, card).Transparency = 0.6
+	Fr(T.green, UDim2.new(0,3,1,-8), UDim2.new(0,3,0,4), card, 1)
+
+	Lb(entry.name, UDim2.new(1,-90,0,14), UDim2.new(0,10,0,3), T.text, 9, Enum.Font.GothamBold, card)
+	Lb(tostring(entry.old).." → "..tostring(entry.new).."  (+"..tostring(entry.diff)..")",
+		UDim2.new(1,-14,0,14), UDim2.new(0,10,0,19), T.green, 8, Enum.Font.Code, card)
+	Lb("🕒 "..string.format("%.1fs", tick() - entry.time).."  •  "..entry.path:sub(-40),
+		UDim2.new(1,-14,0,12), UDim2.new(0,10,0,30), T.text_muted, 7, Enum.Font.Gotham, card)
+end
+
+refreshList = function()
+	clearPHList()
+	local list, renderer
+	if PH.sub == "remotes" then list, renderer = PH.remote.logs, renderRemoteEntry
+	elseif PH.sub == "ui" then list, renderer = PH.ui.logs, renderUIEntry
+	else list, renderer = PH.value.logs, renderValueEntry end
+
+	if #list == 0 then
+		local any = PH.remote.enabled or PH.ui.enabled or PH.value.enabled
+		makePHEmpty(any and "⏳ Waiting for events..." or "Click ▶ Start to begin tracking")
+	else
+		for i, entry in ipairs(list) do renderer(entry, i) end
+	end
+
+	phTotalLbl.Text = (PH.remote.total + PH.ui.total + PH.value.total).." events"
+	phBlockedLbl.Text = PH.remote.blocked.." blocked"
+end
+renderPH = refreshList
+
+-- HOOKS & TRACKERS
+local function installMetaHook()
+	if PH.remote.metaHooked ~= nil then return end
+	if not (hookmetamethod and getrawmetatable and getnamecallmethod) then
+		PH.remote.metaHooked = "unsupported"; return
+	end
+	local mt = getrawmetatable(game)
+	if not mt or not mt.__namecall then PH.remote.metaHooked = "no-mt"; return end
+	local oldNC = mt.__namecall
+	pcall(function() setreadonly(mt, false) end)
+	mt.__namecall = newcclosure(function(self, ...)
+		local m = getnamecallmethod()
+		if PH.remote.enabled and (m == "FireServer" or m == "InvokeServer") then
+			if typeof(self) == "Instance"
+				and (self:IsA("RemoteEvent") or self:IsA("RemoteFunction")) then
+				local args = {...}
+				if PH.remote.block and checkSpam(self) then
+					return
+				end
+				logRemote(self, args, "out", getCaller())
+			end
+		end
+		return oldNC(self, ...)
+	end)
+	pcall(function() setreadonly(mt, true) end)
+	PH.remote.metaHooked = true
+end
+
+local function trackRemoteInbound(remote)
+	if PH.remote.seen[remote] then return end
+	PH.remote.seen[remote] = true
+	if not remote:IsA("RemoteEvent") then return end
+	local conn = remote.OnClientEvent:Connect(function(...)
+		if not PH.remote.enabled then return end
+		local args = {...}
+		if PH.remote.block and checkSpam(remote) then return end
+		logRemote(remote, args, "in")
+	end)
+	table.insert(PH.remote.conns, conn)
+end
+
+local VALUE_TYPES = {
+	IntValue=true, NumberValue=true, StringValue=true, BoolValue=true,
+	Vector3Value=true, CFrameValue=true, Color3Value=true, ObjectValue=true,
+}
+
+local function trackUI(obj)
+	if PH.ui.tracked[obj] then return end
+	local isOwn = false
+	pcall(function()
+		isOwn = (SG and obj:IsDescendantOf(SG)) or (TOAST_SG and obj:IsDescendantOf(TOAST_SG))
+	end)
+	if isOwn then PH.ui.tracked[obj] = true; return end
+
+	local props = {}
+	if obj:IsA("ScreenGui") or obj:IsA("LayerCollector") then
+		table.insert(props, "Enabled")
+	elseif obj:IsA("GuiObject") then
+		table.insert(props, "Visible")
+	end
+	if #props == 0 then return end
+	PH.ui.tracked[obj] = true
+	for _, prop in ipairs(props) do
+		local ok, conn = pcall(function()
+			return obj:GetPropertyChangedSignal(prop):Connect(function()
+				if not PH.ui.enabled then return end
+				PH.ui.total = PH.ui.total + 1
+				table.insert(PH.ui.logs, 1, {
+					name=obj.Name, path=obj:GetFullName(),
+					prop=prop, value=obj[prop], time=tick(),
+				})
+				if #PH.ui.logs > PH.ui.max then table.remove(PH.ui.logs, #PH.ui.max) end
+				if renderPH then renderPH() end
+			end)
+		end)
+		if ok and conn then table.insert(PH.ui.conns, conn) end
+	end
+end
+
+local function trackValue(obj)
+	if not VALUE_TYPES[obj.ClassName] then return end
+	if PH.value.tracked[obj] ~= nil then return end
+	PH.value.tracked[obj] = obj.Value
+	local conn = obj:GetPropertyChangedSignal("Value"):Connect(function()
+		if not PH.value.enabled then return end
+		local old = PH.value.tracked[obj]
+		local new = obj.Value
+		PH.value.tracked[obj] = new
+		if type(old) == "number" and type(new) == "number" and new > old then
+			PH.value.total = PH.value.total + 1
+			table.insert(PH.value.logs, 1, {
+				name=obj.Name, path=obj:GetFullName(),
+				old=old, new=new, diff=new-old, time=tick(),
+			})
+			if #PH.value.logs > PH.value.max then table.remove(PH.value.logs, #PH.value.max) end
+			if renderPH then renderPH() end
+		end
+	end)
+	table.insert(PH.value.conns, conn)
+end
+
+local function scanRemotes()
+	for _, obj in ipairs(game:GetDescendants()) do
+		pcall(function()
+			if obj:IsA("RemoteEvent") then trackRemoteInbound(obj) end
+		end)
+	end
+end
+
+local function scanUIs()
+	for _, place in ipairs(getGuiPlaces()) do
+		pcall(function()
+			for _, obj in ipairs(place:GetDescendants()) do
+				if obj:IsA("GuiObject") or obj:IsA("LayerCollector") then
+					trackUI(obj)
+				end
+			end
+		end)
+	end
+end
+
+local function scanValues()
+	for _, obj in ipairs(game:GetDescendants()) do
+		pcall(function()
+			if VALUE_TYPES[obj.ClassName] then trackValue(obj) end
+		end)
+	end
+end
+
+ConnPool.track(game.DescendantAdded:Connect(function(obj)
+	pcall(function()
+		if PH.remote.enabled and obj:IsA("RemoteEvent") then
+			trackRemoteInbound(obj)
+		elseif PH.ui.enabled and (obj:IsA("GuiObject") or obj:IsA("LayerCollector")) then
+			trackUI(obj)
+		elseif PH.value.enabled and VALUE_TYPES[obj.ClassName] then
+			trackValue(obj)
+		end
+	end)
+end))
+
+-- CONTROL HANDLERS
+phStartBtn.MouseButton1Click:Connect(function()
+	if PH.remote.metaHooked == nil then
+		installMetaHook()
+		scanRemotes()
+		scanUIs()
+		scanValues()
+	end
+	PH.remote.enabled = true
+	PH.ui.enabled = true
+	PH.value.enabled = true
+	refreshPHStatus()
+	refreshList()
+	showToast("Player History", "Tracking ON — 3 detector aktif", "success")
+end)
+
+phStopBtn.MouseButton1Click:Connect(function()
+	PH.remote.enabled = false
+	PH.ui.enabled = false
+	PH.value.enabled = false
+	refreshPHStatus()
+	showToast("Player History", "Tracking OFF", "info")
+end)
+
+phBlockBtn.MouseButton1Click:Connect(function()
+	PH.remote.block = not PH.remote.block
+	if PH.remote.block then
+		phBlockBtn.Text = "🛡 ON"
+		phBlockBtn.BackgroundColor3 = T.red
+		phBlockBtn.TextColor3 = Color3.new(1,1,1)
+		showToast("Player History", "Spam blocker AKTIF", "success")
+	else
+		phBlockBtn.Text = "🛡 OFF"
+		phBlockBtn.BackgroundColor3 = T.bg_card
+		phBlockBtn.TextColor3 = T.text_sec
+		showToast("Player History", "Spam blocker NONAKTIF", "info")
+	end
+end)
+
+phClearBtn.MouseButton1Click:Connect(function()
+	if PH.sub == "remotes" then
+		PH.remote.logs = {}; PH.remote.total = 0; PH.remote.blocked = 0
+	elseif PH.sub == "ui" then
+		PH.ui.logs = {}; PH.ui.total = 0
+	else
+		PH.value.logs = {}; PH.value.total = 0
+	end
+	refreshList()
+	showToast("Player History", "Cleared "..PH.sub.." logs", "success")
+end)
+
+PH_CLEANUP = function()
+	PH.remote.enabled = false; PH.ui.enabled = false; PH.value.enabled = false
+	for _, c in ipairs(PH.ui.conns) do pcall(function() c:Disconnect() end) end
+	for _, c in ipairs(PH.value.conns) do pcall(function() c:Disconnect() end) end
+	for _, c in ipairs(PH.remote.conns) do pcall(function() c:Disconnect() end) end
+end
+
+setPHSub("remotes")
+refreshPHStatus()
+refreshList()
+
+-- PAGE SWITCHING
 local currentPage
-local ORDER = {"reigaX", "sblox", "exec"}
-local PAGES = {reigaX = reigaXPage, sblox = sbloxPage, exec = executePage}
-local TABS = {reigaX = tabReigaX, sblox = tabSblox, exec = tabExec}
-local TAB_ACTIVE = {reigaX = T.accent, sblox = T.purple, exec = T.green}
-local PAGE_TITLE = {reigaX = "ReigaX", sblox = "ScriptBlox", exec = "Execute"}
+local ORDER = {"reigaX", "sblox", "exec", "ph"}
+local PAGES = {reigaX = reigaXPage, sblox = sbloxPage, exec = executePage, ph = playerHistoryPage}
+local TABS = {reigaX = tabReigaX, sblox = tabSblox, exec = tabExec, ph = tabPH}
+local TAB_ACTIVE = {reigaX = T.accent, sblox = T.purple, exec = T.green, ph = T.yellow}
+local PAGE_TITLE = {reigaX = "ReigaX", sblox = "ScriptBlox", exec = "Execute", ph = "History"}
 
 local function idxOf(n) for i, v in ipairs(ORDER) do if v == n then return i end end return 1 end
 
@@ -1550,7 +1974,7 @@ local function setPage(name)
 		local on = k == name
 		tw(b, 0.25, {
 			BackgroundColor3 = on and TAB_ACTIVE[k] or T.bg_card,
-			TextColor3 = on and (k == "reigaX" and T.bg_dark or Color3.new(1,1,1)) or T.text_sec,
+			TextColor3 = on and ((k == "reigaX" or k == "ph") and T.bg_dark or Color3.new(1,1,1)) or T.text_sec,
 		})
 	end
 	sPage.Text = PAGE_TITLE[name]
@@ -1558,10 +1982,9 @@ end
 tabReigaX.MouseButton1Click:Connect(function() setPage("reigaX") end)
 tabSblox.MouseButton1Click:Connect(function() setPage("sblox") end)
 tabExec.MouseButton1Click:Connect(function() setPage("exec") end)
+tabPH.MouseButton1Click:Connect(function() setPage("ph") end)
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SHARED: launch/close logic untuk card
--- ═══════════════════════════════════════════════════════════════════════════
+-- SHARED: launch logic
 local function runWithTracking(trackId, displayName, runner, setState, cardAlive)
 	if loadingTools[trackId] then showToast(displayName, "Already loading", "warn"); return end
 	loadingTools[trackId] = true
@@ -1595,9 +2018,7 @@ local function runWithTracking(trackId, displayName, runner, setState, cardAlive
 	end)
 end
 
--- ═══════════════════════════════════════════════════════════════════════════
 -- REIGAX CARD
--- ═══════════════════════════════════════════════════════════════════════════
 local colorMap = {
 	accent=T.accent, purple=T.purple, pink=T.pink, green=T.green,
 	orange=T.orange, yellow=T.yellow, red=T.red,
@@ -1676,7 +2097,6 @@ local function createToolCard(tool, order)
 	end)
 
 	local function alive() return card and card.Parent ~= nil end
-
 	local function launch()
 		if not tool.url then showToast(tool.name, "No URL", "error"); return end
 		runWithTracking(tool.id, tool.name, function() return URL.load(tool.url, tool.id) end, setState, alive)
@@ -1685,7 +2105,6 @@ local function createToolCard(tool, order)
 		closeToolUI(tool.id, tool.name)
 		setState("idle")
 	end
-
 	launchB.MouseButton1Click:Connect(launch)
 	closeB.MouseButton1Click:Connect(close)
 
@@ -1722,12 +2141,7 @@ ConnPool.track(rxSearchInput:GetPropertyChangedSignal("Text"):Connect(function()
 	end)
 end))
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SCRIPTBLOX CARD
--- ═══════════════════════════════════════════════════════════════════════════
--- ═══════════════════════════════════════════════════════════════════════════
--- GAMBAR GAME (di-load SEMUA dulu sebelum card muncul)
--- ═══════════════════════════════════════════════════════════════════════════
+-- SCRIPTBLOX IMAGES
 Sblox.img = Sblox.img or {}
 
 local THUMB_HOSTS = {"https://thumbnails.roblox.com", "https://thumbnails.roproxy.com"}
@@ -1735,8 +2149,6 @@ local THUMB_HOSTS = {"https://thumbnails.roblox.com", "https://thumbnails.roprox
 local function imgKey(g)
 	return (tostring(g.gameId or g.imageUrl or "x"):gsub("%W", ""))
 end
-
--- Script universal / non-game: tanpa gambar
 local function hasGameImage(item)
 	if item.isUniversal then return false end
 	local g = item.game
@@ -1744,7 +2156,6 @@ local function hasGameImage(item)
 	if g.gameId ~= nil and tostring(g.gameId) ~= "" then return true end
 	return type(g.imageUrl) == "string" and g.imageUrl ~= ""
 end
-
 local function httpJson(url)
 	local body = Fallback.http(url)
 	if type(body) ~= "string" then return nil end
@@ -1753,12 +2164,10 @@ local function httpJson(url)
 	local ok, data = pcall(function() return HttpService:JSONDecode(body) end)
 	if ok and type(data) == "table" then return data end
 end
-
 local function sniffExt(body)
 	if body:sub(2,4) == "PNG" then return "png" end
 	if body:byte(1) == 255 and body:byte(2) == 216 then return "jpg" end
 end
-
 local function cachedFile(key)
 	if not (isfile and getcustomasset) then return nil end
 	for _, ext in ipairs({"png", "jpg"}) do
@@ -1770,7 +2179,6 @@ local function cachedFile(key)
 		end
 	end
 end
-
 local function downloadImage(url, key)
 	if not (writefile and getcustomasset) then return nil end
 	local hit = cachedFile(key)
@@ -1784,7 +2192,6 @@ local function downloadImage(url, key)
 	local ok, a = pcall(getcustomasset, fname)
 	if ok and a then return a end
 end
-
 local function assetLoads(asset, timeout)
 	local probe = Instance.new("ImageLabel")
 	probe.Size = UDim2.new(0,2,0,2); probe.BackgroundTransparency = 1
@@ -1801,16 +2208,12 @@ local function assetLoads(asset, timeout)
 	probe:Destroy()
 	return ok
 end
-
--- urutan: cache file -> Roblox thumbnail API -> gambar ScriptBlox -> rbxthumb -> icon marketplace
 local function resolveGameImage(g, thumbUrl)
 	local key = imgKey(g)
 	if Sblox.img[key] ~= nil then return Sblox.img[key] or nil end
 	local pid = tonumber(g.gameId)
 	local result = cachedFile(key)
-
 	if not result and thumbUrl then result = downloadImage(thumbUrl, key) end
-
 	if not result and type(g.imageUrl) == "string" and g.imageUrl ~= "" then
 		local url = g.imageUrl
 		if url:sub(1,4) ~= "http" then
@@ -1818,12 +2221,10 @@ local function resolveGameImage(g, thumbUrl)
 		end
 		result = downloadImage(url, key)
 	end
-
 	if not result and pid then
 		local a = "rbxthumb://type=GameIcon&id="..pid.."&w=256&h=256"
 		if assetLoads(a, 4) then result = a end
 	end
-
 	if not result and pid then
 		local ok, info = pcall(function() return MarketplaceService:GetProductInfo(pid) end)
 		if ok and type(info) == "table" then
@@ -1834,12 +2235,9 @@ local function resolveGameImage(g, thumbUrl)
 			end
 		end
 	end
-
 	Sblox.img[key] = result or false
 	return result
 end
-
--- Load semua gambar paralel, tunggu sampai selesai (max 12 detik)
 local function prepareImages(scripts)
 	local todo, seen, pids = {}, {}, {}
 	for _, item in ipairs(scripts) do
@@ -1854,8 +2252,6 @@ local function prepareImages(scripts)
 		end
 	end
 	if #todo == 0 then return end
-
-	-- 1 request batch buat semua icon (hindari rate limit)
 	local urlMap = {}
 	if #pids > 0 then
 		for _, host in ipairs(THUMB_HOSTS) do
@@ -1874,7 +2270,6 @@ local function prepareImages(scripts)
 			end
 		end
 	end
-
 	local pending = #todo
 	for _, g in ipairs(todo) do
 		task.spawn(function()
@@ -1886,7 +2281,6 @@ local function prepareImages(scripts)
 	while pending > 0 and tick() - t0 < 12 do task.wait(0.1) end
 end
 
--- Label dengan shadow tipis (biar kebaca di atas gambar)
 local function ShLb(txt, sz, pos, cl, fs, fnt, par, xa, wrap, z)
 	local sh = Lb(txt, sz, pos + UDim2.new(0,1,0,1), Color3.new(0,0,0), fs, fnt, par, xa, wrap)
 	sh.TextTransparency = 0.5; sh.ZIndex = z
@@ -1904,7 +2298,6 @@ local function createSbloxCard(item, order)
 	gradient(card, {T.bg_card, T.bg_card2}, 135)
 	animIn(card, math.min((order - 1) * 0.04, 0.5))
 
-	-- background gambar game (sudah ke-load semua sebelum card dibuat)
 	local bg
 	local imgAsset = hasGameImage(item) and Sblox.img[imgKey(item.game)] or nil
 	if imgAsset then
@@ -1968,13 +2361,11 @@ local function createSbloxCard(item, order)
 	end
 
 	local trackingId = "sblox_"..tostring(item.slug or item._id or ("idx_"..order))
-
 	local function setState(s)
 		if s == "loading" then launchB.Text = "⏳"; launchB.BackgroundColor3 = T.yellow
 		elseif s == "error" then launchB.Text = "✗ Failed"; launchB.BackgroundColor3 = T.red
 		else launchB.Text = "▶ Launch"; launchB.BackgroundColor3 = T.green end
 	end
-
 	local function alive() return card and card.Parent ~= nil end
 
 	launchB.MouseButton1Click:Connect(function()
@@ -1988,9 +2379,6 @@ local function createSbloxCard(item, order)
 	end)
 end
 
--- ═══════════════════════════════════════════════════════════════════════════
--- SCRIPTBLOX STATE
--- ═══════════════════════════════════════════════════════════════════════════
 local sbloxCurrentQuery, sbloxCurrentPage, sbloxTotalPages, sbloxLoading = "", 1, 1, false
 
 local function clearSbGrid()
@@ -2009,9 +2397,7 @@ local function renderSbloxGrid(results)
 	sbGrid.Visible = true; sbEmpty.Visible = false
 	sbPag.Visible = sbloxTotalPages > 1
 	sbGrid.CanvasPosition = Vector2.new(0,0)
-
 	for i, item in ipairs(results) do createSbloxCard(item, i) end
-
 	sbPageLbl.Text = "Page "..sbloxCurrentPage.." / "..sbloxTotalPages
 	local canPrev = sbloxCurrentPage > 1
 	local canNext = sbloxCurrentPage < sbloxTotalPages
@@ -2041,7 +2427,6 @@ local function handleSbloxResult(data, kind)
 		showSbloxError("No scripts found", "Coba kata kunci lain")
 		return
 	end
-
 	setEmpty("⏳", T.yellow, "Loading images...", #scripts.." scripts")
 	pcall(prepareImages, scripts)
 	sbloxLoading = false
@@ -2053,7 +2438,6 @@ local function handleSbloxResult(data, kind)
 			if Sblox.img[imgKey(item.game)] then imgs = imgs + 1 end
 		end
 	end
-
 	renderSbloxGrid(scripts)
 	showToast("ScriptBlox", kind..": "..#scripts.." scripts • "..imgs.."/"..games.." images", "success")
 	if games > 0 and imgs == 0 then
@@ -2067,11 +2451,9 @@ local function doSbloxSearch(query, page)
 	sbloxLoading = true
 	sbloxCurrentQuery = query
 	sbloxCurrentPage = page or 1
-
 	clearSbGrid()
 	sbGrid.Visible = false; sbEmpty.Visible = true; sbPag.Visible = false
 	setEmpty("⏳", T.yellow, "Searching...", query)
-
 	task.spawn(function()
 		handleSbloxResult(sbloxSearch(query, sbloxCurrentPage), "Search")
 	end)
@@ -2082,11 +2464,9 @@ local function doSbloxTrending(page)
 	sbloxLoading = true
 	sbloxCurrentQuery = ""
 	sbloxCurrentPage = page or 1
-
 	clearSbGrid()
 	sbGrid.Visible = false; sbEmpty.Visible = true; sbPag.Visible = false
 	setEmpty("⏳", T.yellow, "Loading trending...", "Tunggu sebentar")
-
 	task.spawn(function()
 		handleSbloxResult(sbloxTrending(sbloxCurrentPage), "Trending")
 	end)
@@ -2097,7 +2477,6 @@ sbSearchBtn.MouseButton1Click:Connect(function()
 	if #q < 2 then showToast("ScriptBlox", "Type at least 2 chars", "warn"); return end
 	doSbloxSearch(q, 1)
 end)
-
 ConnPool.track(sbSearchInput.FocusLost:Connect(function(enterPressed)
 	tw(sbSearchStroke, 0.15, {Color=T.border, Transparency=0.5})
 	if enterPressed then
@@ -2105,9 +2484,7 @@ ConnPool.track(sbSearchInput.FocusLost:Connect(function(enterPressed)
 		if #q >= 2 then doSbloxSearch(q, 1) end
 	end
 end))
-
 sbTrendBtn.MouseButton1Click:Connect(function() doSbloxTrending(1) end)
-
 sbPrevBtn.MouseButton1Click:Connect(function()
 	if sbloxLoading or sbloxCurrentPage <= 1 then return end
 	if sbloxCurrentQuery ~= "" then doSbloxSearch(sbloxCurrentQuery, sbloxCurrentPage - 1)
@@ -2119,9 +2496,7 @@ sbNextBtn.MouseButton1Click:Connect(function()
 	else doSbloxTrending(sbloxCurrentPage + 1) end
 end)
 
--- ═══════════════════════════════════════════════════════════════════════════
 -- ADD TOOL MODAL
--- ═══════════════════════════════════════════════════════════════════════════
 rxAddBtn.MouseButton1Click:Connect(function()
 	local vp = getViewport()
 	local mw = math.min(400, vp.X * 0.82)
@@ -2171,9 +2546,7 @@ rxAddBtn.MouseButton1Click:Connect(function()
 	end)
 end)
 
--- ═══════════════════════════════════════════════════════════════════════════
 -- SETTINGS MODAL
--- ═══════════════════════════════════════════════════════════════════════════
 local function showSettings()
 	local vp = getViewport()
 	local mw = math.min(420, vp.X * 0.85)
@@ -2269,18 +2642,16 @@ local function showSettings()
 end
 gearBtn.MouseButton1Click:Connect(showSettings)
 
--- ═══════════════════════════════════════════════════════════════════════════
 -- BOOT
--- ═══════════════════════════════════════════════════════════════════════════
 pcall(refreshReigaX)
 setPage("reigaX")
 
 print("╔════════════════════════════════════════╗")
-print("║  ReigaX Universal Hub v"..CONFIG.VERSION.." — Dual Page  ║")
+print("║  ReigaX Universal Hub v"..CONFIG.VERSION.." — Quad Page ║")
 print("╚════════════════════════════════════════╝")
 print("  Executor: "..Exec.name.." ("..Exec.count().." features)")
 print("  Tools: "..#getAllTools().." configured")
 
 task.delay(0.6, function()
-	showToast("ReigaX Ready", "v"..CONFIG.VERSION.." • Tap the square button", "success")
+	showToast("ReigaX Ready", "v"..CONFIG.VERSION.." • 4 pages ready", "success")
 end)
